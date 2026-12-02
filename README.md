@@ -118,6 +118,10 @@ Version 2.0.0 | Min SDK 26 (Android 8.0+) | Target SDK 35 | Release APK 1.3 MB
 
 ## Build and Install
 
+</div>
+
+<div align="left">
+
 ```bash
 # Build the minified release APK (~1.3 MB)
 ./gradlew assembleRelease
@@ -128,6 +132,10 @@ Version 2.0.0 | Min SDK 26 (Android 8.0+) | Target SDK 35 | Release APK 1.3 MB
 # Install directly onto a connected Android device
 adb install -r app/build/outputs/apk/release/app-release.apk
 ```
+
+</div>
+
+<div align="center">
 
 <br />
 
