@@ -1,6 +1,7 @@
 package dev.bimbok.start.ui.settings
 
 import android.app.AlarmManager
+import android.app.TimePickerDialog
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -53,11 +54,16 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
+import dev.bimbok.start.data.local.models.KhataLedger
 import dev.bimbok.start.ui.components.AppIcons
 import dev.bimbok.start.ui.components.ConfirmDialog
+import dev.bimbok.start.ui.components.FormatUtils
 import dev.bimbok.start.ui.components.StartCard
 import dev.bimbok.start.ui.components.StartTopBar
 import dev.bimbok.start.ui.settings.viewmodel.SettingsViewModel
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.TextButton
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -67,7 +73,12 @@ fun SettingsScreen(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val notificationsEnabled by viewModel.notificationsEnabled.collectAsState()
+    val digestEnabled by viewModel.digestEnabled.collectAsState()
+    val digestHour by viewModel.digestHour.collectAsState()
+    val digestMinute by viewModel.digestMinute.collectAsState()
+    val currencySymbol by viewModel.currencySymbol.collectAsState()
     var showDeleteDialog by remember { mutableStateOf(false) }
+    var showCurrencyDialog by remember { mutableStateOf(false) }
 
     val alarmManager = remember(context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -118,10 +129,56 @@ fun SettingsScreen(
         }
     }
 
+    val exportCsvLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri ->
+        uri?.let {
+            viewModel.exportKhataCsv(
+                context = context,
+                uri = it,
+                onSuccess = { Toast.makeText(context, "Khata CSV exported", Toast.LENGTH_SHORT).show() },
+                onError = { msg -> Toast.makeText(context, "Export failed: $msg", Toast.LENGTH_SHORT).show() }
+            )
+        }
+    }
+
+    if (showCurrencyDialog) {
+        AlertDialog(
+            onDismissRequest = { showCurrencyDialog = false },
+            title = { Text("KHATA CURRENCY", fontWeight = FontWeight.Black) },
+            text = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    KhataLedger.CURRENCY_OPTIONS.forEach { symbol ->
+                        FilterChip(
+                            selected = currencySymbol == symbol,
+                            onClick = {
+                                viewModel.setCurrencySymbol(symbol)
+                                showCurrencyDialog = false
+                            },
+                            label = {
+                                val name = when (symbol) {
+                                    "₹" -> "₹ INR"
+                                    "৳" -> "৳ BDT"
+                                    else -> "$ USD"
+                                }
+                                Text(name, fontWeight = FontWeight.Bold)
+                            }
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showCurrencyDialog = false }) { Text("CLOSE") }
+            },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = MaterialTheme.shapes.large
+        )
+    }
+
     if (showDeleteDialog) {
         ConfirmDialog(
             title = "CLEAR ALL DATA",
-            message = "This will permanently delete all your tasks and notes. This action cannot be undone.",
+            message = "This will permanently delete all your tasks, notes, and khata entries. This action cannot be undone.",
             confirmText = "DELETE EVERYTHING",
             onConfirm = {
                 viewModel.clearAllData()
@@ -161,6 +218,32 @@ fun SettingsScreen(
                     }
                 )
             }
+            item {
+                SettingRow(
+                    icon = AppIcons.Schedule,
+                    title = "Morning Digest",
+                    subtitle = "Daily summary at ${FormatUtils.formatClock(digestHour, digestMinute)} (tap to change)",
+                    onClick = {
+                        TimePickerDialog(
+                            context,
+                            { _, hour, minute -> viewModel.setDigestTime(hour, minute) },
+                            digestHour,
+                            digestMinute,
+                            false
+                        ).show()
+                    },
+                    trailing = {
+                        Switch(
+                            checked = digestEnabled,
+                            onCheckedChange = { viewModel.setDigestEnabled(it) },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = MaterialTheme.colorScheme.primary,
+                                checkedTrackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)
+                            )
+                        )
+                    }
+                )
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 item {
                     SettingRow(
@@ -174,14 +257,33 @@ fun SettingsScreen(
                 }
             }
 
+            item {
+                SettingRow(
+                    icon = AppIcons.Wallet,
+                    title = "Khata Currency",
+                    subtitle = "Current symbol: $currencySymbol",
+                    onClick = { showCurrencyDialog = true }
+                )
+            }
+
             item { SettingCategory("DATA") }
             item {
                 SettingRow(
                     icon = AppIcons.CloudUpload,
                     title = "Backup Data",
-                    subtitle = "Export tasks and notes to JSON",
+                    subtitle = "Export tasks, notes, and khata to JSON",
                     onClick = {
                         createDocumentLauncher.launch("start_backup_${System.currentTimeMillis()}.json")
+                    }
+                )
+            }
+            item {
+                SettingRow(
+                    icon = AppIcons.Wallet,
+                    title = "Export Khata CSV",
+                    subtitle = "Export full ledger spreadsheet (.csv)",
+                    onClick = {
+                        exportCsvLauncher.launch("start_khata_${System.currentTimeMillis()}.csv")
                     }
                 )
             }
@@ -201,7 +303,7 @@ fun SettingsScreen(
                 SettingRow(
                     icon = AppIcons.Download,
                     title = "Restore Data",
-                    subtitle = "Import tasks and notes from JSON",
+                    subtitle = "Import tasks, notes, and khata from JSON",
                     onClick = {
                         openDocumentLauncher.launch(arrayOf("application/json"))
                     }
@@ -211,7 +313,7 @@ fun SettingsScreen(
                 SettingRow(
                     icon = AppIcons.DeleteForever,
                     title = "Clear All Data",
-                    subtitle = "Permanently delete all tasks and notes",
+                    subtitle = "Permanently delete tasks, notes, and khata entries",
                     onClick = { showDeleteDialog = true },
                     isDestructive = true
                 )

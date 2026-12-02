@@ -79,6 +79,39 @@ object AppIcons {
             "M4,18h16c0.55,0 1,-0.45 1,-1v-3c0,-0.55 -0.45,-1 -1,-1H4c-0.55,0 -1,0.45 -1,1v3C3,17.55 3.45,18 4,18zM4,11h16c0.55,0 1,-0.45 1,-1V7c0,-0.55 -0.45,-1 -1,-1H4C3.45,6 3,6.45 3,7v3C3,10.55 3.45,11 4,11z"
         )
     }
+    val Pause by lazy {
+        vectorIcon("Pause", "M6,19h4V5H6V19zM14,5v14h4V5H14z")
+    }
+    val Stop by lazy {
+        vectorIcon("Stop", "M6,6h12v12H6V6z")
+    }
+    val BarChart by lazy {
+        vectorIcon("BarChart", "M5,9.2h3V19H5V9.2zM10.6,5h2.8v14h-2.8V5zM16.2,13H19v6h-2.8V13z")
+    }
+    val Wallet by lazy {
+        vectorIcon(
+            "Wallet",
+            "M21,18v1c0,1.1 -0.9,2 -2,2H5c-1.11,0 -2,-0.9 -2,-2V5c0,-1.1 0.89,-2 2,-2h14c1.1,0 2,0.9 2,2v1h-9c-1.11,0 -2,0.9 -2,2v8c0,1.1 0.89,2 2,2h9zM12,16h10V8H12v8zM16,13.5c-0.83,0 -1.5,-0.67 -1.5,-1.5s0.67,-1.5 1.5,-1.5 1.5,0.67 1.5,1.5 -0.67,1.5 -1.5,1.5z"
+        )
+    }
+    val People by lazy {
+        vectorIcon(
+            "People",
+            "M16,11c1.66,0 2.99,-1.34 2.99,-3S17.66,5 16,5c-1.66,0 -3,1.34 -3,3s1.34,3 3,3zM8,11c1.66,0 2.99,-1.34 2.99,-3S9.66,5 8,5C6.34,5 5,6.34 5,8s1.34,3 3,3zM8,13c-2.33,0 -7,1.17 -7,3.5V19h14v-2.5c0,-2.33 -4.67,-3.5 -7,-3.5zM16,13c-0.29,0 -0.62,0.02 -0.97,0.05 1.16,0.84 1.97,1.97 1.97,3.45V19h6v-2.5c0,-2.33 -4.67,-3.5 -7,-3.5z"
+        )
+    }
+    val CallSplit by lazy {
+        vectorIcon(
+            "CallSplit",
+            "M14,4l2.29,2.29 -2.88,2.88 1.42,1.42 2.88,-2.88L20,10V4zM10,4H4v6l2.29,-2.29 4.71,4.7V20h2v-8.41l-5.29,-5.3z"
+        )
+    }
+    val ArrowDown by lazy {
+        vectorIcon("ArrowDown", "M20,12l-1.41,-1.41L13,16.17V4h-2v12.17l-5.58,-5.59L4,12l8,8 8,-8z")
+    }
+    val ArrowUp by lazy {
+        vectorIcon("ArrowUp", "M4,12l1.41,1.41L11,7.83V20h2V7.83l5.58,5.59L20,12l-8,-8 -8,8z")
+    }
 }
 
 private fun vectorIcon(name: String, pathData: String): ImageVector =

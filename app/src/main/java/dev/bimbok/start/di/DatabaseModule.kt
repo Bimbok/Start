@@ -25,7 +25,9 @@ object DatabaseModule {
         ).addMigrations(
             TodoDatabase.MIGRATION_1_2,
             TodoDatabase.MIGRATION_2_3,
-            TodoDatabase.MIGRATION_3_4
+            TodoDatabase.MIGRATION_3_4,
+            TodoDatabase.MIGRATION_4_5,
+            TodoDatabase.MIGRATION_5_6
         ).build()
     }
 

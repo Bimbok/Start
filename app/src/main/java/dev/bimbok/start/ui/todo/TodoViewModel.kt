@@ -9,7 +9,10 @@ import dev.bimbok.start.data.local.entities.RepeatInterval
 import dev.bimbok.start.data.local.entities.SubTask
 import dev.bimbok.start.data.local.entities.Task
 import dev.bimbok.start.data.local.models.RepeatSchedule
+import dev.bimbok.start.data.preferences.SettingsManager
 import dev.bimbok.start.data.repository.TodoRepository
+import dev.bimbok.start.notifications.FocusTimerManager
+import dev.bimbok.start.notifications.FocusTimerState
 import dev.bimbok.start.notifications.NotificationHelper
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -17,6 +20,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 import javax.inject.Inject
 
 enum class TaskFilter(val label: String) {
@@ -32,7 +36,9 @@ sealed interface TodoUiState {
         val allTasks: List<TaskWithSubtasks>,
         val activeTasks: List<TaskWithSubtasks>,
         val completedTasks: List<TaskWithSubtasks>,
+        val categories: List<String>,
         val selectedFilter: TaskFilter,
+        val selectedCategory: String?,
         val searchQuery: String
     ) : TodoUiState
     data class Error(val message: String) : TodoUiState
@@ -41,11 +47,17 @@ sealed interface TodoUiState {
 @HiltViewModel
 class TodoViewModel @Inject constructor(
     private val repository: TodoRepository,
-    private val notificationHelper: NotificationHelper
+    private val notificationHelper: NotificationHelper,
+    private val settingsManager: SettingsManager,
+    private val focusTimerManager: FocusTimerManager
 ) : ViewModel() {
 
     private val selectedFilter = MutableStateFlow(TaskFilter.ALL)
+    private val selectedCategory = MutableStateFlow<String?>(null)
     private val searchQuery = MutableStateFlow("")
+
+    val focusTimerState: StateFlow<FocusTimerState> = focusTimerManager.state
+    val completionHistory: StateFlow<Map<Long, Int>> = settingsManager.completionHistory
 
     init {
         refreshRepeatingTasks()
@@ -54,17 +66,25 @@ class TodoViewModel @Inject constructor(
     val uiState: StateFlow<TodoUiState> = combine(
         repository.allTasks,
         selectedFilter,
+        selectedCategory,
         searchQuery
-    ) { tasks, filter, query ->
+    ) { tasks, filter, category, query ->
+        val categories = tasks
+            .mapNotNull { it.task.category.trim().takeIf(String::isNotEmpty) }
+            .distinct()
+            .sorted()
+
+        val activeCategory = category?.takeIf { it in categories }
         val trimmed = query.trim()
-        val matchingTasks = if (trimmed.isEmpty()) {
-            tasks
-        } else {
-            tasks.filter { item ->
+
+        val matchingTasks = tasks.filter { item ->
+            val matchesCategory = activeCategory == null || item.task.category == activeCategory
+            val matchesQuery = trimmed.isEmpty() ||
                 item.task.title.contains(trimmed, ignoreCase = true) ||
-                    item.task.description.contains(trimmed, ignoreCase = true) ||
-                    item.subTasks.any { it.title.contains(trimmed, ignoreCase = true) }
-            }
+                item.task.description.contains(trimmed, ignoreCase = true) ||
+                item.task.category.contains(trimmed, ignoreCase = true) ||
+                item.subTasks.any { it.title.contains(trimmed, ignoreCase = true) }
+            matchesCategory && matchesQuery
         }
 
         val sortedActive = matchingTasks
@@ -74,17 +94,13 @@ class TodoViewModel @Inject constructor(
             .filter { it.task.isCompleted }
             .sortedByDescending { it.task.updatedAt }
 
+        val today = LocalDate.now()
         val endOfToday = RepeatSchedule.endOfDay(System.currentTimeMillis())
         val (visibleActive, visibleCompleted) = when (filter) {
             TaskFilter.ALL -> sortedActive to sortedCompleted
             TaskFilter.TODAY -> {
-                sortedActive.filter {
-                    it.task.repeatInterval == RepeatInterval.DAILY ||
-                        (it.task.dueDate != null && it.task.dueDate <= endOfToday)
-                } to sortedCompleted.filter {
-                    it.task.repeatInterval == RepeatInterval.DAILY ||
-                        (it.task.dueDate != null && it.task.dueDate <= endOfToday)
-                }
+                sortedActive.filter { isForToday(it.task, today, endOfToday) } to
+                    sortedCompleted.filter { isForToday(it.task, today, endOfToday) }
             }
             TaskFilter.ACTIVE -> sortedActive to emptyList()
             TaskFilter.DONE -> emptyList<TaskWithSubtasks>() to sortedCompleted
@@ -94,7 +110,9 @@ class TodoViewModel @Inject constructor(
             allTasks = tasks,
             activeTasks = visibleActive,
             completedTasks = visibleCompleted,
+            categories = categories,
             selectedFilter = filter,
+            selectedCategory = activeCategory,
             searchQuery = query
         )
     }.stateIn(
@@ -102,6 +120,12 @@ class TodoViewModel @Inject constructor(
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = TodoUiState.Loading
     )
+
+    private fun isForToday(task: Task, today: LocalDate, endOfToday: Long): Boolean {
+        val scheduledToday = task.repeatInterval != RepeatInterval.NONE &&
+            RepeatSchedule.isScheduledOnDay(today, task.repeatInterval, task.repeatDaysMask)
+        return scheduledToday || (task.dueDate != null && task.dueDate <= endOfToday)
+    }
 
     fun refreshRepeatingTasks() {
         viewModelScope.launch {
@@ -111,7 +135,7 @@ class TodoViewModel @Inject constructor(
                 val brokenStreak = if (RepeatSchedule.isStreakBroken(task, now)) 0 else task.streak
                 if (RepeatSchedule.shouldResetForNewPeriod(task, now)) {
                     val nextDue = task.dueDate?.let {
-                        RepeatSchedule.currentPeriodDueDate(it, task.repeatInterval, now)
+                        RepeatSchedule.currentPeriodDueDate(it, task.repeatInterval, task.repeatDaysMask, now)
                     }
                     val resetTask = task.copy(
                         isCompleted = false,
@@ -130,7 +154,9 @@ class TodoViewModel @Inject constructor(
                         )
                 ) {
                     val nextDue = task.dueDate?.let {
-                        if (it < todayStart) RepeatSchedule.currentPeriodDueDate(it, task.repeatInterval, now) else it
+                        if (it < todayStart) {
+                            RepeatSchedule.currentPeriodDueDate(it, task.repeatInterval, task.repeatDaysMask, now)
+                        } else it
                     }
                     val updated = task.copy(dueDate = nextDue, streak = brokenStreak)
                     repository.updateTask(updated)
@@ -146,6 +172,10 @@ class TodoViewModel @Inject constructor(
         selectedFilter.value = filter
     }
 
+    fun setCategoryFilter(category: String?) {
+        selectedCategory.value = category
+    }
+
     fun setSearchQuery(query: String) {
         searchQuery.value = query
     }
@@ -154,8 +184,11 @@ class TodoViewModel @Inject constructor(
         title: String,
         description: String,
         priority: Priority = Priority.MEDIUM,
+        category: String = "",
+        isPinned: Boolean = false,
         dueDate: Long? = null,
         repeatInterval: RepeatInterval = RepeatInterval.NONE,
+        repeatDaysMask: Int = 0,
         subTaskTitles: List<String> = emptyList()
     ) {
         viewModelScope.launch {
@@ -163,8 +196,11 @@ class TodoViewModel @Inject constructor(
                 title = title.trim(),
                 description = description.trim(),
                 priority = priority,
+                category = category.trim(),
+                isPinned = isPinned,
                 dueDate = dueDate,
-                repeatInterval = repeatInterval
+                repeatInterval = repeatInterval,
+                repeatDaysMask = repeatDaysMask
             )
             val taskId = repository.insertTask(task)
             val cleanedSubTasks = subTaskTitles
@@ -177,7 +213,6 @@ class TodoViewModel @Inject constructor(
             if (dueDate != null) {
                 notificationHelper.scheduleTaskReminder(task.copy(id = taskId))
             }
-
         }
     }
 
@@ -187,6 +222,7 @@ class TodoViewModel @Inject constructor(
             if (isCompleted) {
                 val updated = RepeatSchedule.applyCompletion(task, now)
                 repository.updateTask(updated)
+                settingsManager.recordCompletion(RepeatSchedule.epochDay(now))
                 notificationHelper.cancelTaskReminder(task.id)
                 if (updated.repeatInterval != RepeatInterval.NONE && updated.dueDate != null) {
                     notificationHelper.scheduleTaskReminder(updated.copy(isCompleted = false))
@@ -202,22 +238,65 @@ class TodoViewModel @Inject constructor(
                 notificationHelper.cancelTaskReminder(task.id)
                 notificationHelper.scheduleTaskReminder(updated)
             }
-
         }
+    }
+
+    fun togglePin(task: Task) {
+        viewModelScope.launch {
+            repository.updateTask(task.copy(isPinned = !task.isPinned))
+        }
+    }
+
+    fun postponeTask(task: Task) {
+        viewModelScope.launch {
+            val newDue = RepeatSchedule.postponeToTomorrow(task.dueDate)
+            val updated = task.copy(dueDate = newDue, updatedAt = System.currentTimeMillis())
+            repository.updateTask(updated)
+            notificationHelper.cancelTaskReminder(task.id)
+            if (!updated.isCompleted) {
+                notificationHelper.scheduleTaskReminder(updated)
+            }
+        }
+    }
+
+    fun restoreTaskOnly(task: Task) {
+        viewModelScope.launch {
+            repository.updateTask(task)
+            notificationHelper.cancelTaskReminder(task.id)
+            if (!task.isCompleted || task.repeatInterval != RepeatInterval.NONE) {
+                notificationHelper.scheduleTaskReminder(task.copy(isCompleted = false))
+            }
+        }
+    }
+
+    fun duplicateTask(item: TaskWithSubtasks) {
+        val src = item.task
+        addTask(
+            title = "${src.title} (Copy)",
+            description = src.description,
+            priority = src.priority,
+            category = src.category,
+            isPinned = false,
+            dueDate = src.dueDate,
+            repeatInterval = src.repeatInterval,
+            repeatDaysMask = src.repeatDaysMask,
+            subTaskTitles = item.subTasks.map { it.title }
+        )
     }
 
     fun deleteTask(task: Task) {
         viewModelScope.launch {
             repository.deleteTask(task)
             notificationHelper.cancelTaskReminder(task.id)
-
+            if (focusTimerState.value.taskId == task.id) {
+                focusTimerManager.stop()
+            }
         }
     }
 
     fun clearCompletedTasks() {
         viewModelScope.launch {
             repository.deleteCompletedOneTimeTasks()
-
         }
     }
 
@@ -230,7 +309,6 @@ class TodoViewModel @Inject constructor(
             if (!taskWithSubtasks.task.isCompleted || taskWithSubtasks.task.repeatInterval != RepeatInterval.NONE) {
                 notificationHelper.scheduleTaskReminder(taskWithSubtasks.task.copy(isCompleted = false))
             }
-
         }
     }
 
@@ -239,16 +317,22 @@ class TodoViewModel @Inject constructor(
         title: String,
         description: String,
         priority: Priority,
+        category: String = "",
+        isPinned: Boolean = false,
         dueDate: Long? = null,
-        repeatInterval: RepeatInterval = RepeatInterval.NONE
+        repeatInterval: RepeatInterval = RepeatInterval.NONE,
+        repeatDaysMask: Int = 0
     ) {
         viewModelScope.launch {
             val updatedTask = task.copy(
                 title = title.trim(),
                 description = description.trim(),
                 priority = priority,
+                category = category.trim(),
+                isPinned = isPinned,
                 dueDate = dueDate,
                 repeatInterval = repeatInterval,
+                repeatDaysMask = repeatDaysMask,
                 updatedAt = System.currentTimeMillis()
             )
             repository.updateTask(updatedTask)
@@ -256,7 +340,6 @@ class TodoViewModel @Inject constructor(
             if (dueDate != null && (!updatedTask.isCompleted || repeatInterval != RepeatInterval.NONE)) {
                 notificationHelper.scheduleTaskReminder(updatedTask.copy(isCompleted = false))
             }
-
         }
     }
 
@@ -280,8 +363,23 @@ class TodoViewModel @Inject constructor(
         }
     }
 
+    fun startFocus(task: Task, minutes: Int = 25) {
+        focusTimerManager.start(task.id, task.title, minutes)
+    }
+
+    fun toggleFocusPause() {
+        focusTimerManager.togglePause()
+    }
+
+    fun stopFocus() {
+        focusTimerManager.stop()
+    }
+
     companion object {
         private val activeTaskComparator = Comparator<TaskWithSubtasks> { a, b ->
+            val pinCmp = b.task.isPinned.compareTo(a.task.isPinned)
+            if (pinCmp != 0) return@Comparator pinCmp
+
             val priorityCmp = b.task.priority.ordinal.compareTo(a.task.priority.ordinal)
             if (priorityCmp != 0) return@Comparator priorityCmp
 

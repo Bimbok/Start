@@ -2,39 +2,78 @@ package dev.bimbok.start.data.local.models
 
 import dev.bimbok.start.data.local.entities.RepeatInterval
 import dev.bimbok.start.data.local.entities.Task
+import java.time.DayOfWeek
 import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.ZoneId
-import java.util.Calendar
 
 object RepeatSchedule {
+
+    const val WEEKDAYS_MASK = 0b0011111 // Mon..Fri
+
+    fun dayBit(day: DayOfWeek): Int = 1 shl (day.value - 1)
+
+    fun isDayEnabled(day: DayOfWeek, mask: Int): Boolean = (mask and dayBit(day)) != 0
+
+    fun toggleDay(mask: Int, day: DayOfWeek): Int = mask xor dayBit(day)
+
+    fun formatSummary(interval: RepeatInterval, mask: Int): String {
+        if (interval != RepeatInterval.CUSTOM || mask == 0) return interval.label
+        val shortNames = DayOfWeek.entries
+            .filter { isDayEnabled(it, mask) }
+            .joinToString(" ") { dayShortLabel(it) }
+        return if (shortNames.isEmpty()) interval.label else shortNames
+    }
+
+    fun dayShortLabel(day: DayOfWeek): String = when (day) {
+        DayOfWeek.MONDAY -> "M"
+        DayOfWeek.TUESDAY -> "T"
+        DayOfWeek.WEDNESDAY -> "W"
+        DayOfWeek.THURSDAY -> "Th"
+        DayOfWeek.FRIDAY -> "F"
+        DayOfWeek.SATURDAY -> "S"
+        DayOfWeek.SUNDAY -> "Su"
+    }
 
     fun epochDay(millis: Long): Long =
         Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).toLocalDate().toEpochDay()
 
-    fun startOfDay(millis: Long): Long = Calendar.getInstance().apply {
-        timeInMillis = millis
-        set(Calendar.HOUR_OF_DAY, 0)
-        set(Calendar.MINUTE, 0)
-        set(Calendar.SECOND, 0)
-        set(Calendar.MILLISECOND, 0)
-    }.timeInMillis
+    fun startOfDay(millis: Long): Long {
+        val zone = ZoneId.systemDefault()
+        return Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
+            .atStartOfDay(zone).toInstant().toEpochMilli()
+    }
 
-    fun endOfDay(millis: Long): Long = Calendar.getInstance().apply {
-        timeInMillis = millis
-        set(Calendar.HOUR_OF_DAY, 23)
-        set(Calendar.MINUTE, 59)
-        set(Calendar.SECOND, 59)
-        set(Calendar.MILLISECOND, 999)
-    }.timeInMillis
+    fun endOfDay(millis: Long): Long {
+        val zone = ZoneId.systemDefault()
+        return Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
+            .plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1L
+    }
+
+    fun isScheduledOnDay(date: LocalDate, interval: RepeatInterval, mask: Int): Boolean = when (interval) {
+        RepeatInterval.NONE -> false
+        RepeatInterval.DAILY -> true
+        RepeatInterval.WEEKDAYS -> isDayEnabled(date.dayOfWeek, WEEKDAYS_MASK)
+        RepeatInterval.WEEKLY -> true
+        RepeatInterval.MONTHLY -> true
+        RepeatInterval.CUSTOM -> mask == 0 || isDayEnabled(date.dayOfWeek, mask)
+    }
 
     fun shouldResetForNewPeriod(task: Task, now: Long = System.currentTimeMillis()): Boolean {
         if (!task.isCompleted || task.repeatInterval == RepeatInterval.NONE) return false
-        val completedDay = startOfDay(task.updatedAt)
-        val today = startOfDay(now)
+        val zone = ZoneId.systemDefault()
+        val completedDate = Instant.ofEpochMilli(task.updatedAt).atZone(zone).toLocalDate()
+        val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        if (!today.isAfter(completedDate)) return false
+
         return when (task.repeatInterval) {
             RepeatInterval.NONE -> false
-            RepeatInterval.DAILY -> today > completedDay
-            RepeatInterval.WEEKLY -> today >= addDays(completedDay, 7)
+            RepeatInterval.DAILY -> true
+            RepeatInterval.WEEKDAYS, RepeatInterval.CUSTOM ->
+                isScheduledOnDay(today, task.repeatInterval, task.repeatDaysMask)
+            RepeatInterval.WEEKLY -> !today.isBefore(completedDate.plusWeeks(1))
+            RepeatInterval.MONTHLY -> !today.isBefore(completedDate.plusMonths(1))
         }
     }
 
@@ -42,19 +81,32 @@ object RepeatSchedule {
         if (task.repeatInterval == RepeatInterval.NONE || task.streak <= 0 || task.lastCompletedDay <= 0L) {
             return false
         }
-        val today = epochDay(now)
-        val gap = today - task.lastCompletedDay
+        val today = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate()
+        val lastDate = LocalDate.ofEpochDay(task.lastCompletedDay)
+        if (!today.isAfter(lastDate)) return false
+
         return when (task.repeatInterval) {
             RepeatInterval.NONE -> false
-            RepeatInterval.DAILY -> gap > 1L
-            RepeatInterval.WEEKLY -> gap > 7L
+            RepeatInterval.DAILY -> today.toEpochDay() - task.lastCompletedDay > 1L
+            RepeatInterval.WEEKDAYS, RepeatInterval.CUSTOM -> {
+                var check = lastDate.plusDays(1)
+                while (check.isBefore(today)) {
+                    if (isScheduledOnDay(check, task.repeatInterval, task.repeatDaysMask)) {
+                        return true
+                    }
+                    check = check.plusDays(1)
+                }
+                false
+            }
+            RepeatInterval.WEEKLY -> today.toEpochDay() - task.lastCompletedDay > 7L
+            RepeatInterval.MONTHLY -> today.isAfter(lastDate.plusMonths(1))
         }
     }
 
     fun applyCompletion(task: Task, now: Long = System.currentTimeMillis()): Task {
         val nextDue = task.dueDate?.let { due ->
             if (task.repeatInterval != RepeatInterval.NONE) {
-                nextOccurrence(due, task.repeatInterval, endOfDay(now))
+                nextOccurrence(due, task.repeatInterval, task.repeatDaysMask, endOfDay(now))
             } else {
                 due
             }
@@ -67,8 +119,7 @@ object RepeatSchedule {
         val today = epochDay(now)
         val newStreak = when {
             task.lastCompletedDay == today -> maxOf(1, task.streak)
-            task.repeatInterval == RepeatInterval.DAILY && task.lastCompletedDay == today - 1L -> task.streak + 1
-            task.repeatInterval == RepeatInterval.WEEKLY && (today - task.lastCompletedDay) in 1L..7L -> task.streak + 1
+            task.lastCompletedDay > 0L && !isStreakBroken(task, now) -> task.streak + 1
             else -> 1
         }
         return task.copy(
@@ -83,55 +134,86 @@ object RepeatSchedule {
     fun nextOccurrence(
         dueDate: Long,
         interval: RepeatInterval,
+        repeatDaysMask: Int = 0,
         afterMillis: Long
     ): Long {
-        val step = interval.stepDays()
-        if (step <= 0) return dueDate
-        val cal = Calendar.getInstance().apply { timeInMillis = dueDate }
-        while (cal.timeInMillis <= afterMillis) {
-            cal.add(Calendar.DAY_OF_YEAR, step)
+        if (interval == RepeatInterval.NONE) return dueDate
+        val zone = ZoneId.systemDefault()
+        var dt = Instant.ofEpochMilli(dueDate).atZone(zone).toLocalDateTime()
+        val afterDt = Instant.ofEpochMilli(afterMillis).atZone(zone).toLocalDateTime()
+
+        when (interval) {
+            RepeatInterval.DAILY -> {
+                while (!dt.isAfter(afterDt)) dt = dt.plusDays(1)
+            }
+            RepeatInterval.WEEKLY -> {
+                while (!dt.isAfter(afterDt)) dt = dt.plusWeeks(1)
+            }
+            RepeatInterval.MONTHLY -> {
+                while (!dt.isAfter(afterDt)) dt = dt.plusMonths(1)
+            }
+            RepeatInterval.WEEKDAYS, RepeatInterval.CUSTOM -> {
+                while (!dt.isAfter(afterDt) || !isScheduledOnDay(dt.toLocalDate(), interval, repeatDaysMask)) {
+                    dt = dt.plusDays(1)
+                }
+            }
+            RepeatInterval.NONE -> Unit
         }
-        return cal.timeInMillis
+        return dt.atZone(zone).toInstant().toEpochMilli()
     }
 
     fun currentPeriodDueDate(
         dueDate: Long,
         interval: RepeatInterval,
+        repeatDaysMask: Int = 0,
         now: Long = System.currentTimeMillis()
     ): Long {
-        val step = interval.stepDays()
-        if (step <= 0) return dueDate
-        val todayStart = startOfDay(now)
-        val cal = Calendar.getInstance().apply { timeInMillis = dueDate }
-        while (cal.timeInMillis < todayStart) {
-            cal.add(Calendar.DAY_OF_YEAR, step)
+        if (interval == RepeatInterval.NONE) return dueDate
+        val zone = ZoneId.systemDefault()
+        val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        var dt = Instant.ofEpochMilli(dueDate).atZone(zone).toLocalDateTime()
+
+        when (interval) {
+            RepeatInterval.DAILY -> while (dt.toLocalDate().isBefore(today)) dt = dt.plusDays(1)
+            RepeatInterval.WEEKLY -> while (dt.toLocalDate().isBefore(today)) dt = dt.plusWeeks(1)
+            RepeatInterval.MONTHLY -> while (dt.toLocalDate().isBefore(today)) dt = dt.plusMonths(1)
+            RepeatInterval.WEEKDAYS, RepeatInterval.CUSTOM -> {
+                while (dt.toLocalDate().isBefore(today) || !isScheduledOnDay(dt.toLocalDate(), interval, repeatDaysMask)) {
+                    dt = dt.plusDays(1)
+                }
+            }
+            RepeatInterval.NONE -> Unit
         }
-        return cal.timeInMillis
+        return dt.atZone(zone).toInstant().toEpochMilli()
     }
 
     fun todayAtSameTimeIfFuture(
         dueDate: Long,
         now: Long = System.currentTimeMillis()
     ): Long {
-        val src = Calendar.getInstance().apply { timeInMillis = dueDate }
-        val todayAtTime = Calendar.getInstance().apply {
-            timeInMillis = now
-            set(Calendar.HOUR_OF_DAY, src.get(Calendar.HOUR_OF_DAY))
-            set(Calendar.MINUTE, src.get(Calendar.MINUTE))
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
+        val zone = ZoneId.systemDefault()
+        val srcTime = Instant.ofEpochMilli(dueDate).atZone(zone).toLocalTime()
+        val todayAtTime = LocalDateTime.of(
+            Instant.ofEpochMilli(now).atZone(zone).toLocalDate(),
+            srcTime
+        ).atZone(zone).toInstant().toEpochMilli()
         return if (todayAtTime > now && todayAtTime < dueDate) todayAtTime else dueDate
     }
 
-    private fun addDays(millis: Long, days: Int): Long = Calendar.getInstance().apply {
-        timeInMillis = millis
-        add(Calendar.DAY_OF_YEAR, days)
-    }.timeInMillis
-
-    private fun RepeatInterval.stepDays(): Int = when (this) {
-        RepeatInterval.NONE -> 0
-        RepeatInterval.DAILY -> 1
-        RepeatInterval.WEEKLY -> 7
+    fun postponeToTomorrow(
+        dueDate: Long?,
+        now: Long = System.currentTimeMillis()
+    ): Long {
+        val zone = ZoneId.systemDefault()
+        val tomorrow = Instant.ofEpochMilli(now).atZone(zone).toLocalDate().plusDays(1)
+        val time = dueDate?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalTime() }
+            ?: java.time.LocalTime.of(9, 0)
+        val targetDate = if (dueDate != null) {
+            val existingDate = Instant.ofEpochMilli(dueDate).atZone(zone).toLocalDate()
+            if (existingDate.isAfter(tomorrow.minusDays(1))) existingDate.plusDays(1) else tomorrow
+        } else {
+            tomorrow
+        }
+        return LocalDateTime.of(targetDate, time).atZone(zone).toInstant().toEpochMilli()
     }
 }

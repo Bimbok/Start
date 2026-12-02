@@ -8,6 +8,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.DayOfWeek
 import java.util.Calendar
 
 class RepeatScheduleTest {
@@ -52,7 +53,7 @@ class RepeatScheduleTest {
     fun nextOccurrence_advancesToTomorrowAtSameTime() {
         val todayNinePm = millis(2026, 12, 2, 21, 0)
         val endOfToday = RepeatSchedule.endOfDay(millis(2026, 12, 2, 10, 0))
-        val next = RepeatSchedule.nextOccurrence(todayNinePm, RepeatInterval.DAILY, endOfToday)
+        val next = RepeatSchedule.nextOccurrence(todayNinePm, RepeatInterval.DAILY, afterMillis = endOfToday)
         assertEquals(millis(2026, 12, 3, 21, 0), next)
     }
 
@@ -60,7 +61,7 @@ class RepeatScheduleTest {
     fun currentPeriodDueDate_catchesUpMissedDaysToToday() {
         val threeDaysAgoNinePm = millis(2026, 11, 29, 21, 0)
         val nowMorning = millis(2026, 12, 2, 9, 0)
-        val caughtUp = RepeatSchedule.currentPeriodDueDate(threeDaysAgoNinePm, RepeatInterval.DAILY, nowMorning)
+        val caughtUp = RepeatSchedule.currentPeriodDueDate(threeDaysAgoNinePm, RepeatInterval.DAILY, now = nowMorning)
         assertEquals(millis(2026, 12, 2, 21, 0), caughtUp)
     }
 
@@ -113,5 +114,54 @@ class RepeatScheduleTest {
 
         val toggled = FormatUtils.toggleChecklistAtLine("- [ ] first\n- [x] second", 0)
         assertEquals("- [x] first\n- [x] second", toggled)
+    }
+
+    @Test
+    fun weekdaysAndCustomMask_preserveWeekendStreaksAndSkipOffDays() {
+        // 2026-12-04 is Friday, 2026-12-07 is Monday
+        val friday = millis(2026, 12, 4, 18, 0)
+        val monday = millis(2026, 12, 7, 9, 0)
+        val weekdayTask = Task(
+            id = 10,
+            title = "Standup",
+            repeatInterval = RepeatInterval.WEEKDAYS,
+            streak = 5,
+            lastCompletedDay = RepeatSchedule.epochDay(friday),
+            isCompleted = true,
+            updatedAt = friday
+        )
+
+        assertFalse(RepeatSchedule.isStreakBroken(weekdayTask, monday))
+        assertTrue(RepeatSchedule.shouldResetForNewPeriod(weekdayTask, monday))
+        // Saturday should not reset a WEEKDAYS task
+        assertFalse(RepeatSchedule.shouldResetForNewPeriod(weekdayTask, millis(2026, 12, 5, 9, 0)))
+
+        // Custom Mon + Wed + Fri mask
+        val mwfMask = RepeatSchedule.dayBit(DayOfWeek.MONDAY) or
+            RepeatSchedule.dayBit(DayOfWeek.WEDNESDAY) or
+            RepeatSchedule.dayBit(DayOfWeek.FRIDAY)
+        val nextAfterFriday = RepeatSchedule.nextOccurrence(
+            dueDate = friday,
+            interval = RepeatInterval.CUSTOM,
+            repeatDaysMask = mwfMask,
+            afterMillis = RepeatSchedule.endOfDay(friday)
+        )
+        assertEquals(millis(2026, 12, 7, 18, 0), nextAfterFriday)
+        assertEquals("M W F", RepeatSchedule.formatSummary(RepeatInterval.CUSTOM, mwfMask))
+    }
+
+    @Test
+    fun monthlyAndPostponeAndCountdown_workCorrectly() {
+        val jan31 = millis(2026, 1, 31, 9, 0)
+        val febNext = RepeatSchedule.nextOccurrence(
+            dueDate = jan31,
+            interval = RepeatInterval.MONTHLY,
+            afterMillis = jan31
+        )
+        assertEquals(millis(2026, 2, 28, 9, 0), febNext)
+
+        val today = millis(2026, 12, 2, 10, 0)
+        assertEquals(millis(2026, 12, 3, 9, 0), RepeatSchedule.postponeToTomorrow(null, today))
+        assertEquals("24:31", FormatUtils.formatCountdown(24 * 60 + 31))
     }
 }

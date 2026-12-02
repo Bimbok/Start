@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import dev.bimbok.start.LaunchRequest
 import dev.bimbok.start.ui.components.FloatingNavigationBar
+import dev.bimbok.start.ui.khata.KhataScreen
 import dev.bimbok.start.ui.navigation.Screen
 import dev.bimbok.start.ui.notes.NotesScreen
 import dev.bimbok.start.ui.settings.SettingsScreen
@@ -61,6 +62,7 @@ fun MainScreen(
                         launchRequest = launchRequest,
                         onConsumedLaunch = onConsumeLaunchRequest
                     )
+                    Screen.Khata -> KhataScreen()
                     Screen.Settings -> SettingsScreen()
                 }
             }

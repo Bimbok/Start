@@ -8,5 +8,6 @@ import dev.bimbok.start.ui.components.AppIcons
 enum class Screen(val label: String, val icon: ImageVector) {
     Tasks("Tasks", AppIcons.Checklist),
     Notes("Notes", AppIcons.Description),
+    Khata("Khata", AppIcons.Wallet),
     Settings("Settings", Icons.Default.Settings)
 }

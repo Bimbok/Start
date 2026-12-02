@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import dev.bimbok.start.data.local.dao.TaskWithSubtasks
 import dev.bimbok.start.data.local.entities.Priority
 import dev.bimbok.start.data.local.entities.RepeatInterval
+import dev.bimbok.start.data.local.models.RepeatSchedule
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -46,6 +47,7 @@ fun TaskItem(
     taskWithSubtasks: TaskWithSubtasks,
     onToggleCompletion: (Boolean) -> Unit,
     onDelete: () -> Unit,
+    onPostpone: () -> Unit,
     onEdit: () -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -53,30 +55,37 @@ fun TaskItem(
     val task = taskWithSubtasks.task
     val subTasks = taskWithSubtasks.subTasks
     val dismissState = rememberSwipeToDismissBoxState(
-        confirmValueChange = {
-            if (it == SwipeToDismissBoxValue.EndToStart) {
-                onDelete()
-                true
-            } else {
-                false
+        confirmValueChange = { value ->
+            when (value) {
+                SwipeToDismissBoxValue.EndToStart -> {
+                    onDelete()
+                    true
+                }
+                SwipeToDismissBoxValue.StartToEnd -> {
+                    onPostpone()
+                    false
+                }
+                SwipeToDismissBoxValue.Settled -> false
             }
         }
     )
 
     SwipeToDismissBox(
         state = dismissState,
-        enableDismissFromStartToEnd = false,
+        enableDismissFromStartToEnd = !task.isCompleted,
         backgroundContent = {
+            val isDelete = dismissState.targetValue == SwipeToDismissBoxValue.EndToStart
+            val isPostpone = dismissState.targetValue == SwipeToDismissBoxValue.StartToEnd
             val color by animateColorAsState(
-                targetValue = if (dismissState.targetValue == SwipeToDismissBoxValue.EndToStart) {
-                    MaterialTheme.colorScheme.errorContainer
-                } else {
-                    Color.Transparent
+                targetValue = when {
+                    isDelete -> MaterialTheme.colorScheme.errorContainer
+                    isPostpone -> MaterialTheme.colorScheme.secondaryContainer
+                    else -> Color.Transparent
                 },
-                label = "color"
+                label = "swipeColor"
             )
             val iconAlpha by animateFloatAsState(
-                targetValue = if (dismissState.targetValue == SwipeToDismissBoxValue.EndToStart) 1f else 0f,
+                targetValue = if (isDelete || isPostpone) 1f else 0f,
                 label = "iconAlpha"
             )
             Box(
@@ -85,13 +94,21 @@ fun TaskItem(
                     .padding(vertical = 2.dp)
                     .background(color, MaterialTheme.shapes.large)
                     .padding(horizontal = 24.dp),
-                contentAlignment = Alignment.CenterEnd
+                contentAlignment = if (isPostpone) Alignment.CenterStart else Alignment.CenterEnd
             ) {
-                Icon(
-                    imageVector = Icons.Default.Delete,
-                    contentDescription = "Delete",
-                    tint = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = iconAlpha)
-                )
+                if (isPostpone) {
+                    Icon(
+                        imageVector = AppIcons.Schedule,
+                        contentDescription = "Postpone to tomorrow",
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = iconAlpha)
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Default.Delete,
+                        contentDescription = "Delete",
+                        tint = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = iconAlpha)
+                    )
+                }
             }
         },
         modifier = modifier
@@ -155,7 +172,9 @@ fun TaskItem(
                         )
                     }
 
-                    val hasMeta = task.priority != Priority.MEDIUM ||
+                    val hasMeta = task.isPinned ||
+                        task.category.isNotEmpty() ||
+                        task.priority != Priority.MEDIUM ||
                         task.repeatInterval != RepeatInterval.NONE ||
                         task.streak > 0 ||
                         subTasks.isNotEmpty() ||
@@ -166,9 +185,21 @@ fun TaskItem(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
+                            if (task.isPinned) {
+                                PinnedBadge()
+                            }
+
+                            if (task.category.isNotEmpty()) {
+                                MetaBadge(
+                                    text = task.category,
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+
                             if (task.repeatInterval != RepeatInterval.NONE) {
                                 MetaBadge(
-                                    text = task.repeatInterval.label,
+                                    text = RepeatSchedule.formatSummary(task.repeatInterval, task.repeatDaysMask),
                                     containerColor = MaterialTheme.colorScheme.tertiaryContainer,
                                     contentColor = MaterialTheme.colorScheme.onTertiaryContainer
                                 )

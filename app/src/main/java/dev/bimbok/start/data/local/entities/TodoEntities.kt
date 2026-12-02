@@ -12,7 +12,10 @@ enum class Priority {
 enum class RepeatInterval(val label: String) {
     NONE("None"),
     DAILY("Daily"),
-    WEEKLY("Weekly")
+    WEEKDAYS("Weekdays"),
+    WEEKLY("Weekly"),
+    MONTHLY("Monthly"),
+    CUSTOM("Custom")
 }
 
 @Entity(tableName = "tasks")
@@ -21,8 +24,11 @@ data class Task(
     val title: String,
     val description: String = "",
     val priority: Priority = Priority.MEDIUM,
+    val category: String = "",
+    val isPinned: Boolean = false,
     val dueDate: Long? = null,
     val repeatInterval: RepeatInterval = RepeatInterval.NONE,
+    val repeatDaysMask: Int = 0,
     val streak: Int = 0,
     val lastCompletedDay: Long = 0L,
     val isCompleted: Boolean = false,
@@ -57,4 +63,22 @@ data class Note(
     val isPinned: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()
+)
+
+enum class KhataDirection(val label: String) {
+    IN("In"),
+    OUT("Out")
+}
+
+@Entity(tableName = "khata_entries")
+data class KhataEntry(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val direction: KhataDirection = KhataDirection.OUT,
+    val amountPaise: Long = 0L,
+    val title: String = "",
+    val personName: String = "",
+    val category: String = "",
+    val timestamp: Long = System.currentTimeMillis(),
+    val isSettlement: Boolean = false,
+    val affectsCashbook: Boolean = true
 )

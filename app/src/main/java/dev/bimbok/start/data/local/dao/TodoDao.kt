@@ -29,6 +29,9 @@ interface TodoDao {
     @Query("SELECT * FROM tasks WHERE id = :taskId LIMIT 1")
     suspend fun getTaskEntityById(taskId: Long): Task?
 
+    @Query("SELECT * FROM tasks WHERE isCompleted = 0")
+    suspend fun getActiveTasksDirect(): List<Task>
+
     @Query("SELECT * FROM tasks WHERE dueDate IS NOT NULL AND (isCompleted = 0 OR repeatInterval != 'NONE')")
     suspend fun getTasksWithReminders(): List<Task>
 
@@ -94,4 +97,25 @@ interface TodoDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSubTasks(subTasks: List<SubTask>)
+
+    @Query("SELECT * FROM khata_entries ORDER BY timestamp DESC, id DESC")
+    fun getAllKhataEntries(): Flow<List<KhataEntry>>
+
+    @Query("SELECT * FROM khata_entries ORDER BY timestamp DESC, id DESC")
+    suspend fun getAllKhataEntriesDirect(): List<KhataEntry>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertKhataEntry(entry: KhataEntry): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertKhataEntries(entries: List<KhataEntry>)
+
+    @Update
+    suspend fun updateKhataEntry(entry: KhataEntry)
+
+    @Delete
+    suspend fun deleteKhataEntry(entry: KhataEntry)
+
+    @Query("DELETE FROM khata_entries")
+    suspend fun deleteAllKhataEntries()
 }

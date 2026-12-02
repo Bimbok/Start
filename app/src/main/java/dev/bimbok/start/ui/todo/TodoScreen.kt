@@ -5,11 +5,14 @@ import android.app.TimePickerDialog
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -32,12 +35,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SheetState
@@ -52,6 +58,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -75,6 +82,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -85,14 +93,20 @@ import dev.bimbok.start.data.local.dao.TaskWithSubtasks
 import dev.bimbok.start.data.local.entities.Priority
 import dev.bimbok.start.data.local.entities.RepeatInterval
 import dev.bimbok.start.data.local.entities.SubTask
+import dev.bimbok.start.data.local.entities.Task
+import dev.bimbok.start.data.local.models.RepeatSchedule
+import dev.bimbok.start.notifications.FocusTimerState
 import dev.bimbok.start.ui.components.AppIcons
+import dev.bimbok.start.ui.components.ChipSelectorRow
 import dev.bimbok.start.ui.components.CircleCheckbox
 import dev.bimbok.start.ui.components.ConfirmDialog
 import dev.bimbok.start.ui.components.EmptyStateView
 import dev.bimbok.start.ui.components.FormatUtils
 import dev.bimbok.start.ui.components.MetaBadge
+import dev.bimbok.start.ui.components.PinnedBadge
 import dev.bimbok.start.ui.components.PriorityBadge
 import dev.bimbok.start.ui.components.StartBottomSheet
+import dev.bimbok.start.ui.components.StartCard
 import dev.bimbok.start.ui.components.StartFab
 import dev.bimbok.start.ui.components.StartPrimaryButton
 import dev.bimbok.start.ui.components.StartSnackbarHost
@@ -101,6 +115,7 @@ import dev.bimbok.start.ui.components.StartTopBar
 import dev.bimbok.start.ui.components.TaskItem
 import dev.bimbok.start.ui.components.showUndoSnackbar
 import dev.bimbok.start.ui.theme.getDynamicGradient
+import java.time.DayOfWeek
 import java.util.Calendar
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -111,6 +126,9 @@ fun TodoScreen(
     viewModel: TodoViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val focusState by viewModel.focusTimerState.collectAsState()
+    val completionHistory by viewModel.completionHistory.collectAsState()
+
     val listState = rememberLazyListState()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val snackbarHostState = remember { SnackbarHostState() }
@@ -133,6 +151,7 @@ fun TodoScreen(
     var isViewMode by remember { mutableStateOf(false) }
     var showCompleted by remember { mutableStateOf(false) }
     var showSearch by remember { mutableStateOf(false) }
+    var showStats by remember { mutableStateOf(false) }
     var showClearCompletedDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(openNewTaskSheet) {
@@ -167,6 +186,18 @@ fun TodoScreen(
             snackbarHostState = snackbarHostState,
             message = "Deleted '${item.task.title}'",
             onUndo = { viewModel.restoreTask(item) }
+        )
+    }
+
+    fun postponeWithUndo(item: TaskWithSubtasks) {
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        val previous = item.task
+        viewModel.postponeTask(previous)
+        showUndoSnackbar(
+            scope = scope,
+            snackbarHostState = snackbarHostState,
+            message = "Moved '${previous.title}' to tomorrow",
+            onUndo = { viewModel.restoreTaskOnly(previous) }
         )
     }
 
@@ -236,6 +267,19 @@ fun TodoScreen(
                             )
                         } else {
                             Column(modifier = Modifier.fillMaxSize()) {
+                                if (focusState.isActive) {
+                                    FocusBanner(
+                                        state = focusState,
+                                        onTogglePause = viewModel::toggleFocusPause,
+                                        onStop = viewModel::stopFocus,
+                                        onOpenTask = {
+                                            editingTaskId = focusState.taskId
+                                            isViewMode = true
+                                            showBottomSheet = true
+                                        }
+                                    )
+                                }
+
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -256,6 +300,13 @@ fun TodoScreen(
                                             )
                                         }
                                     }
+                                    IconButton(onClick = { showStats = !showStats }) {
+                                        Icon(
+                                            imageVector = AppIcons.BarChart,
+                                            contentDescription = "Weekly stats",
+                                            tint = if (showStats) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                     IconButton(
                                         onClick = {
                                             if (showSearch) viewModel.setSearchQuery("")
@@ -267,6 +318,41 @@ fun TodoScreen(
                                             contentDescription = "Search tasks"
                                         )
                                     }
+                                }
+
+                                if (state.categories.isNotEmpty()) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState())
+                                            .padding(horizontal = 20.dp, vertical = 2.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        FilterChip(
+                                            selected = state.selectedCategory == null,
+                                            onClick = { viewModel.setCategoryFilter(null) },
+                                            label = { Text("All Lists") }
+                                        )
+                                        state.categories.forEach { cat ->
+                                            FilterChip(
+                                                selected = state.selectedCategory == cat,
+                                                onClick = {
+                                                    viewModel.setCategoryFilter(
+                                                        if (state.selectedCategory == cat) null else cat
+                                                    )
+                                                },
+                                                label = { Text(cat) }
+                                            )
+                                        }
+                                    }
+                                }
+
+                                if (showStats) {
+                                    val bestStreak = state.allTasks.maxOfOrNull { it.task.streak } ?: 0
+                                    WeeklyStatsCard(
+                                        history = completionHistory,
+                                        bestStreak = bestStreak
+                                    )
                                 }
 
                                 if (showSearch || state.searchQuery.isNotEmpty()) {
@@ -299,6 +385,7 @@ fun TodoScreen(
                                             if (state.searchQuery.isNotBlank()) {
                                                 viewModel.setSearchQuery("")
                                             } else {
+                                                viewModel.setCategoryFilter(null)
                                                 viewModel.setFilter(TaskFilter.ALL)
                                             }
                                         }
@@ -321,6 +408,7 @@ fun TodoScreen(
                                                 viewModel.toggleTaskCompletion(item.task, done)
                                             },
                                             onDelete = ::deleteWithUndo,
+                                            onPostpone = ::postponeWithUndo,
                                             onEdit = { item ->
                                                 editingTaskId = item.task.id
                                                 isViewMode = false
@@ -335,7 +423,9 @@ fun TodoScreen(
 
                                         if (state.completedTasks.isNotEmpty()) {
                                             val showDirectly = state.selectedFilter == TaskFilter.DONE
-                                            val hasClearable = state.completedTasks.any { it.task.repeatInterval == RepeatInterval.NONE }
+                                            val hasClearable = state.completedTasks.any {
+                                                it.task.repeatInterval == RepeatInterval.NONE
+                                            }
                                             if (!showDirectly) {
                                                 item(key = "completed_header") {
                                                     CompletedHeader(
@@ -366,6 +456,7 @@ fun TodoScreen(
                                                         viewModel.toggleTaskCompletion(item.task, done)
                                                     },
                                                     onDelete = ::deleteWithUndo,
+                                                    onPostpone = ::postponeWithUndo,
                                                     onEdit = { item ->
                                                         editingTaskId = item.task.id
                                                         isViewMode = false
@@ -408,6 +499,7 @@ fun TodoScreen(
 
             TaskBottomSheet(
                 taskWithSubtasks = liveTask,
+                focusState = focusState,
                 isViewMode = isViewMode,
                 onDismiss = {
                     showBottomSheet = false
@@ -415,11 +507,40 @@ fun TodoScreen(
                     isViewMode = false
                 },
                 onEditMode = { isViewMode = false },
-                onConfirm = { title, desc, priority, dueDate, repeatInterval, draftSubTasks ->
+                onTogglePin = { task -> viewModel.togglePin(task) },
+                onDuplicate = { item ->
+                    viewModel.duplicateTask(item)
+                    showBottomSheet = false
+                    editingTaskId = null
+                },
+                onStartFocus = { task, mins -> viewModel.startFocus(task, mins) },
+                onToggleFocusPause = viewModel::toggleFocusPause,
+                onStopFocus = viewModel::stopFocus,
+                onConfirm = { title, desc, priority, category, isPinned, dueDate, repeatInterval, daysMask, draftSubTasks ->
                     if (liveTask != null) {
-                        viewModel.updateTask(liveTask.task, title, desc, priority, dueDate, repeatInterval)
+                        viewModel.updateTask(
+                            task = liveTask.task,
+                            title = title,
+                            description = desc,
+                            priority = priority,
+                            category = category,
+                            isPinned = isPinned,
+                            dueDate = dueDate,
+                            repeatInterval = repeatInterval,
+                            repeatDaysMask = daysMask
+                        )
                     } else {
-                        viewModel.addTask(title, desc, priority, dueDate, repeatInterval, draftSubTasks)
+                        viewModel.addTask(
+                            title = title,
+                            description = desc,
+                            priority = priority,
+                            category = category,
+                            isPinned = isPinned,
+                            dueDate = dueDate,
+                            repeatInterval = repeatInterval,
+                            repeatDaysMask = daysMask,
+                            subTaskTitles = draftSubTasks
+                        )
                     }
                     showBottomSheet = false
                     editingTaskId = null
@@ -433,10 +554,150 @@ fun TodoScreen(
     }
 }
 
+@Composable
+private fun FocusBanner(
+    state: FocusTimerState,
+    onTogglePause: () -> Unit,
+    onStop: () -> Unit,
+    onOpenTask: () -> Unit
+) {
+    StartCard(
+        modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+        onClick = onOpenTask
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (state.isRunning) "FOCUSING" else "PAUSED",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 1.sp
+                    )
+                    Text(
+                        text = state.taskTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Text(
+                    text = FormatUtils.formatCountdown(state.remainingSeconds),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Black,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                IconButton(onClick = onTogglePause) {
+                    Icon(
+                        imageVector = if (state.isRunning) AppIcons.Pause else Icons.Default.PlayArrow,
+                        contentDescription = if (state.isRunning) "Pause" else "Resume"
+                    )
+                }
+                IconButton(onClick = onStop) {
+                    Icon(imageVector = AppIcons.Stop, contentDescription = "Stop")
+                }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            LinearProgressIndicator(
+                progress = { state.progress },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .clip(CircleShape)
+            )
+        }
+    }
+}
+
+@Composable
+private fun WeeklyStatsCard(
+    history: Map<Long, Int>,
+    bestStreak: Int
+) {
+    val days = remember { FormatUtils.last7Days() }
+    val counts = days.map { (day, label) -> label to (history[day] ?: 0) }
+    val maxCount = (counts.maxOfOrNull { it.second } ?: 0).coerceAtLeast(1)
+    val weekTotal = counts.sumOf { it.second }
+
+    StartCard(modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "LAST 7 DAYS · $weekTotal DONE",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Black,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                if (bestStreak > 0) {
+                    Text(
+                        text = "BEST STREAK ${bestStreak}D",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(64.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.Bottom
+            ) {
+                counts.forEach { (label, count) ->
+                    val fraction = if (count == 0) 0.08f else (count.toFloat() / maxCount).coerceIn(0.2f, 1f)
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Bottom,
+                        modifier = Modifier.fillMaxHeight()
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .width(18.dp),
+                            contentAlignment = Alignment.BottomCenter
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .fillMaxHeight(fraction)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (count > 0) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.surfaceContainerHighest
+                                    )
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 private fun LazyListScope.taskItems(
     tasks: List<TaskWithSubtasks>,
     onToggle: (TaskWithSubtasks, Boolean) -> Unit,
     onDelete: (TaskWithSubtasks) -> Unit,
+    onPostpone: (TaskWithSubtasks) -> Unit,
     onEdit: (TaskWithSubtasks) -> Unit,
     onClick: (TaskWithSubtasks) -> Unit
 ) {
@@ -445,6 +706,7 @@ private fun LazyListScope.taskItems(
             taskWithSubtasks = item,
             onToggleCompletion = { done -> onToggle(item, done) },
             onDelete = { onDelete(item) },
+            onPostpone = { onPostpone(item) },
             onEdit = { onEdit(item) },
             onClick = { onClick(item) }
         )
@@ -493,14 +755,20 @@ private fun CompletedHeader(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun TaskBottomSheet(
     taskWithSubtasks: TaskWithSubtasks?,
+    focusState: FocusTimerState,
     isViewMode: Boolean,
     onDismiss: () -> Unit,
     onEditMode: () -> Unit,
-    onConfirm: (String, String, Priority, Long?, RepeatInterval, List<String>) -> Unit,
+    onTogglePin: (Task) -> Unit,
+    onDuplicate: (TaskWithSubtasks) -> Unit,
+    onStartFocus: (Task, Int) -> Unit,
+    onToggleFocusPause: () -> Unit,
+    onStopFocus: () -> Unit,
+    onConfirm: (String, String, Priority, String, Boolean, Long?, RepeatInterval, Int, List<String>) -> Unit,
     onAddSubTask: (Long, String) -> Unit,
     onToggleSubTask: (SubTask, Boolean) -> Unit,
     onDeleteSubTask: (SubTask) -> Unit,
@@ -514,8 +782,11 @@ private fun TaskBottomSheet(
     var title by remember(task?.id) { mutableStateOf(task?.title ?: "") }
     var description by remember(task?.id) { mutableStateOf(task?.description ?: "") }
     var priority by remember(task?.id) { mutableStateOf(task?.priority ?: Priority.MEDIUM) }
+    var category by remember(task?.id) { mutableStateOf(task?.category ?: "") }
+    var isPinned by remember(task?.id, task?.isPinned) { mutableStateOf(task?.isPinned ?: false) }
     var dueDate by remember(task?.id) { mutableStateOf(task?.dueDate) }
     var repeatInterval by remember(task?.id) { mutableStateOf(task?.repeatInterval ?: RepeatInterval.NONE) }
+    var repeatDaysMask by remember(task?.id) { mutableIntStateOf(task?.repeatDaysMask ?: RepeatSchedule.WEEKDAYS_MASK) }
     var newStepText by remember(task?.id) { mutableStateOf("") }
     val draftSteps = remember(task?.id) { mutableStateListOf<String>() }
 
@@ -596,12 +867,24 @@ private fun TaskBottomSheet(
         onEditMode = onEditMode
     ) {
         if (isViewMode && taskWithSubtasks != null) {
+            val isFocusedHere = focusState.isActive && focusState.taskId == taskWithSubtasks.task.id
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (taskWithSubtasks.task.isPinned) PinnedBadge()
+                    if (taskWithSubtasks.task.category.isNotEmpty()) {
+                        MetaBadge(
+                            text = taskWithSubtasks.task.category.uppercase(),
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     PriorityBadge(priority = priority, showSuffix = true)
                     if (repeatInterval != RepeatInterval.NONE) {
                         MetaBadge(
-                            text = repeatInterval.label.uppercase(),
+                            text = RepeatSchedule.formatSummary(repeatInterval, taskWithSubtasks.task.repeatDaysMask).uppercase(),
                             containerColor = MaterialTheme.colorScheme.tertiaryContainer,
                             contentColor = MaterialTheme.colorScheme.onTertiaryContainer
                         )
@@ -614,6 +897,88 @@ private fun TaskBottomSheet(
                         }
                     }
                 }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = taskWithSubtasks.task.isPinned,
+                        onClick = { onTogglePin(taskWithSubtasks.task) },
+                        label = { Text(if (taskWithSubtasks.task.isPinned) "Pinned" else "Pin") },
+                        leadingIcon = {
+                            Icon(AppIcons.PushPin, contentDescription = null, modifier = Modifier.size(16.dp))
+                        }
+                    )
+                    if (isFocusedHere) {
+                        AssistChip(
+                            onClick = onToggleFocusPause,
+                            label = { Text(if (focusState.isRunning) "Pause" else "Resume") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = if (focusState.isRunning) AppIcons.Pause else Icons.Default.PlayArrow,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        )
+                        AssistChip(
+                            onClick = onStopFocus,
+                            label = { Text("Stop") },
+                            leadingIcon = {
+                                Icon(AppIcons.Stop, contentDescription = null, modifier = Modifier.size(16.dp))
+                            }
+                        )
+                    } else {
+                        AssistChip(
+                            onClick = { onStartFocus(taskWithSubtasks.task, 25) },
+                            label = { Text("Focus 25m") },
+                            leadingIcon = {
+                                Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                            }
+                        )
+                    }
+                    AssistChip(
+                        onClick = { onDuplicate(taskWithSubtasks) },
+                        label = { Text("Duplicate") },
+                        leadingIcon = {
+                            Icon(AppIcons.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                        }
+                    )
+                }
+
+                if (isFocusedHere) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.shapes.medium)
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            progress = { focusState.progress },
+                            modifier = Modifier.size(36.dp),
+                            strokeWidth = 3.dp
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (focusState.isRunning) "FOCUS SESSION" else "SESSION PAUSED",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Black
+                            )
+                            Text(
+                                text = FormatUtils.formatCountdown(focusState.remainingSeconds),
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Black
+                            )
+                        }
+                    }
+                }
+
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleLarge,
@@ -680,6 +1045,15 @@ private fun TaskBottomSheet(
                 }
             }
         } else {
+            FilterChip(
+                selected = isPinned,
+                onClick = { isPinned = !isPinned },
+                label = { Text(if (isPinned) "Pinned to top" else "Pin task") },
+                leadingIcon = {
+                    Icon(AppIcons.PushPin, contentDescription = null, modifier = Modifier.size(16.dp))
+                }
+            )
+
             StartTextField(
                 value = title,
                 onValueChange = { title = it },
@@ -702,6 +1076,30 @@ private fun TaskBottomSheet(
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)
             )
 
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                StartTextField(
+                    value = category,
+                    onValueChange = { category = it },
+                    label = "List / Tag (Optional)",
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words)
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf("Study", "Work", "Personal", "CP").forEach { preset ->
+                        FilterChip(
+                            selected = category == preset,
+                            onClick = { category = if (category == preset) "" else preset },
+                            label = { Text(preset) }
+                        )
+                    }
+                }
+            }
+
             ChipSelectorRow(
                 label = "PRIORITY",
                 options = Priority.entries,
@@ -715,8 +1113,43 @@ private fun TaskBottomSheet(
                 options = RepeatInterval.entries,
                 selected = repeatInterval,
                 optionLabel = { it.label },
-                onSelect = { repeatInterval = it }
+                onSelect = { repeatInterval = it },
+                scrollable = true
             )
+
+            if (repeatInterval == RepeatInterval.CUSTOM) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    DayOfWeek.entries.forEach { day ->
+                        val active = RepeatSchedule.isDayEnabled(day, repeatDaysMask)
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (active) MaterialTheme.colorScheme.primaryContainer
+                                    else Color.Transparent
+                                )
+                                .border(
+                                    width = 1.dp,
+                                    color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                                    shape = CircleShape
+                                )
+                                .clickable { repeatDaysMask = RepeatSchedule.toggleDay(repeatDaysMask, day) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = RepeatSchedule.dayShortLabel(day),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
@@ -787,10 +1220,17 @@ private fun TaskBottomSheet(
                             val time = FormatUtils.formatTime(due)
                             when (repeatInterval) {
                                 RepeatInterval.DAILY -> "DAILY AT $time"
+                                RepeatInterval.WEEKDAYS -> "WEEKDAYS AT $time"
+                                RepeatInterval.CUSTOM -> "${RepeatSchedule.formatSummary(repeatInterval, repeatDaysMask)} · $time"
                                 RepeatInterval.WEEKLY -> "WEEKLY · ${FormatUtils.formatDueDate(due)}"
+                                RepeatInterval.MONTHLY -> "MONTHLY · ${FormatUtils.formatDueDate(due)}"
                                 RepeatInterval.NONE -> FormatUtils.formatDueDate(due)
                             }
-                        } ?: if (repeatInterval != RepeatInterval.NONE) "SET ${repeatInterval.label.uppercase()} TIME" else "SET REMINDER"
+                        } ?: if (repeatInterval != RepeatInterval.NONE) {
+                            "SET ${repeatInterval.label.uppercase()} TIME"
+                        } else {
+                            "SET REMINDER"
+                        }
                         Text(
                             text = reminderLabel,
                             style = MaterialTheme.typography.labelLarge,
@@ -831,39 +1271,11 @@ private fun TaskBottomSheet(
             StartPrimaryButton(
                 text = if (task == null) "START" else "SAVE",
                 enabled = title.isNotBlank(),
-                onClick = { onConfirm(title, description, priority, dueDate, repeatInterval, draftSteps.toList()) }
+                onClick = {
+                    val mask = if (repeatInterval == RepeatInterval.CUSTOM) repeatDaysMask else 0
+                    onConfirm(title, description, priority, category, isPinned, dueDate, repeatInterval, mask, draftSteps.toList())
+                }
             )
-        }
-    }
-}
-
-@Composable
-private fun <T> ChipSelectorRow(
-    label: String,
-    options: List<T>,
-    selected: T,
-    optionLabel: (T) -> String,
-    onSelect: (T) -> Unit
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontWeight = FontWeight.Bold
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            options.forEach { option ->
-                FilterChip(
-                    selected = selected == option,
-                    onClick = { onSelect(option) },
-                    label = { Text(optionLabel(option)) },
-                    modifier = Modifier.weight(1f)
-                )
-            }
         }
     }
 }
