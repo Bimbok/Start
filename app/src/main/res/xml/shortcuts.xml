@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="new_task"
+        android:enabled="true"
+        android:icon="@drawable/ic_notification"
+        android:shortcutShortLabel="@string/shortcut_new_task_short"
+        android:shortcutLongLabel="@string/shortcut_new_task_long">
+        <intent
+            android:action="dev.bimbok.start.ACTION_NEW_TASK"
+            android:targetPackage="dev.bimbok.start"
+            android:targetClass="dev.bimbok.start.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="new_note"
+        android:enabled="true"
+        android:icon="@drawable/ic_notification"
+        android:shortcutShortLabel="@string/shortcut_new_note_short"
+        android:shortcutLongLabel="@string/shortcut_new_note_long">
+        <intent
+            android:action="dev.bimbok.start.ACTION_NEW_NOTE"
+            android:targetPackage="dev.bimbok.start"
+            android:targetClass="dev.bimbok.start.MainActivity" />
+    </shortcut>
+</shortcuts>

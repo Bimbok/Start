@@ -1,7 +1,10 @@
 package dev.bimbok.start.ui.settings
 
+import android.app.AlarmManager
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -22,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -30,6 +34,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,6 +49,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.bimbok.start.ui.components.AppIcons
 import dev.bimbok.start.ui.components.ConfirmDialog
@@ -57,8 +65,32 @@ fun SettingsScreen(
     viewModel: SettingsViewModel = viewModel()
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val notificationsEnabled by viewModel.notificationsEnabled.collectAsState()
     var showDeleteDialog by remember { mutableStateOf(false) }
+
+    val alarmManager = remember(context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            context.getSystemService(AlarmManager::class.java)
+        } else null
+    }
+    var exactAlarmsGranted by remember {
+        mutableStateOf(
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                alarmManager?.canScheduleExactAlarms() == true
+            } else true
+        )
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                exactAlarmsGranted = alarmManager?.canScheduleExactAlarms() == true
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val createDocumentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
@@ -129,13 +161,25 @@ fun SettingsScreen(
                     }
                 )
             }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                item {
+                    SettingRow(
+                        icon = AppIcons.Schedule,
+                        title = "Exact Alarm Timing",
+                        subtitle = if (exactAlarmsGranted) "Granted — reminders fire on time" else "Tap to enable exact reminder timing",
+                        onClick = {
+                            context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM))
+                        }
+                    )
+                }
+            }
 
             item { SettingCategory("DATA") }
             item {
                 SettingRow(
                     icon = AppIcons.CloudUpload,
                     title = "Backup Data",
-                    subtitle = "Export tasks to a JSON file",
+                    subtitle = "Export tasks and notes to JSON",
                     onClick = {
                         createDocumentLauncher.launch("start_backup_${System.currentTimeMillis()}.json")
                     }
@@ -143,9 +187,21 @@ fun SettingsScreen(
             }
             item {
                 SettingRow(
+                    icon = Icons.Default.Share,
+                    title = "Share Backup",
+                    subtitle = "Send backup JSON via another app",
+                    onClick = {
+                        viewModel.shareBackup(context) { msg ->
+                            Toast.makeText(context, "Share failed: $msg", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                )
+            }
+            item {
+                SettingRow(
                     icon = AppIcons.Download,
                     title = "Restore Data",
-                    subtitle = "Import tasks from a JSON file",
+                    subtitle = "Import tasks and notes from JSON",
                     onClick = {
                         openDocumentLauncher.launch(arrayOf("application/json"))
                     }
@@ -155,7 +211,7 @@ fun SettingsScreen(
                 SettingRow(
                     icon = AppIcons.DeleteForever,
                     title = "Clear All Data",
-                    subtitle = "Permanently delete all tasks",
+                    subtitle = "Permanently delete all tasks and notes",
                     onClick = { showDeleteDialog = true },
                     isDestructive = true
                 )

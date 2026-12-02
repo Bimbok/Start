@@ -32,7 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material3.Checkbox
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -44,6 +44,7 @@ import androidx.compose.material3.SheetState
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -85,6 +86,8 @@ import dev.bimbok.start.data.local.entities.Priority
 import dev.bimbok.start.data.local.entities.RepeatInterval
 import dev.bimbok.start.data.local.entities.SubTask
 import dev.bimbok.start.ui.components.AppIcons
+import dev.bimbok.start.ui.components.CircleCheckbox
+import dev.bimbok.start.ui.components.ConfirmDialog
 import dev.bimbok.start.ui.components.EmptyStateView
 import dev.bimbok.start.ui.components.FormatUtils
 import dev.bimbok.start.ui.components.MetaBadge
@@ -103,6 +106,8 @@ import java.util.Calendar
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TodoScreen(
+    openNewTaskSheet: Boolean = false,
+    onConsumedLaunch: () -> Unit = {},
     viewModel: TodoViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -127,6 +132,30 @@ fun TodoScreen(
     var editingTaskId by remember { mutableStateOf<Long?>(null) }
     var isViewMode by remember { mutableStateOf(false) }
     var showCompleted by remember { mutableStateOf(false) }
+    var showSearch by remember { mutableStateOf(false) }
+    var showClearCompletedDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(openNewTaskSheet) {
+        if (openNewTaskSheet) {
+            editingTaskId = null
+            isViewMode = false
+            showBottomSheet = true
+            onConsumedLaunch()
+        }
+    }
+
+    if (showClearCompletedDialog) {
+        ConfirmDialog(
+            title = "CLEAR COMPLETED",
+            message = "Delete all completed one-time tasks? Repeating habits will be kept.",
+            confirmText = "CLEAR",
+            onConfirm = {
+                viewModel.clearCompletedTasks()
+                showClearCompletedDialog = false
+            },
+            onDismiss = { showClearCompletedDialog = false }
+        )
+    }
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
@@ -210,24 +239,69 @@ fun TodoScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState())
                                         .padding(horizontal = 20.dp, vertical = 4.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    TaskFilter.entries.forEach { filter ->
-                                        FilterChip(
-                                            selected = state.selectedFilter == filter,
-                                            onClick = { viewModel.setFilter(filter) },
-                                            label = { Text(filter.label) }
+                                    Row(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        TaskFilter.entries.forEach { filter ->
+                                            FilterChip(
+                                                selected = state.selectedFilter == filter,
+                                                onClick = { viewModel.setFilter(filter) },
+                                                label = { Text(filter.label) }
+                                            )
+                                        }
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            if (showSearch) viewModel.setSearchQuery("")
+                                            showSearch = !showSearch
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = if (showSearch) Icons.Default.Close else Icons.Default.Search,
+                                            contentDescription = "Search tasks"
                                         )
                                     }
                                 }
 
+                                if (showSearch || state.searchQuery.isNotEmpty()) {
+                                    StartTextField(
+                                        value = state.searchQuery,
+                                        onValueChange = viewModel::setSearchQuery,
+                                        label = "Search tasks...",
+                                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                                        singleLine = true,
+                                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                                        trailingIcon = if (state.searchQuery.isNotEmpty()) {
+                                            {
+                                                IconButton(onClick = { viewModel.setSearchQuery("") }) {
+                                                    Icon(Icons.Default.Close, contentDescription = "Clear search")
+                                                }
+                                            }
+                                        } else null
+                                    )
+                                }
+
                                 if (state.activeTasks.isEmpty() && state.completedTasks.isEmpty()) {
                                     EmptyStateView(
-                                        title = "NOTHING HERE",
-                                        subtitle = "NO ${state.selectedFilter.label.uppercase()} TASKS · TAP FOR ALL",
-                                        onClick = { viewModel.setFilter(TaskFilter.ALL) }
+                                        title = if (state.searchQuery.isNotBlank()) "NO MATCHES" else "NOTHING HERE",
+                                        subtitle = if (state.searchQuery.isNotBlank()) {
+                                            "TAP TO CLEAR SEARCH"
+                                        } else {
+                                            "NO ${state.selectedFilter.label.uppercase()} TASKS · TAP FOR ALL"
+                                        },
+                                        onClick = {
+                                            if (state.searchQuery.isNotBlank()) {
+                                                viewModel.setSearchQuery("")
+                                            } else {
+                                                viewModel.setFilter(TaskFilter.ALL)
+                                            }
+                                        }
                                     )
                                 } else {
                                     LazyColumn(
@@ -261,13 +335,27 @@ fun TodoScreen(
 
                                         if (state.completedTasks.isNotEmpty()) {
                                             val showDirectly = state.selectedFilter == TaskFilter.DONE
+                                            val hasClearable = state.completedTasks.any { it.task.repeatInterval == RepeatInterval.NONE }
                                             if (!showDirectly) {
                                                 item(key = "completed_header") {
                                                     CompletedHeader(
                                                         count = state.completedTasks.size,
                                                         expanded = showCompleted,
+                                                        canClear = hasClearable,
+                                                        onClear = { showClearCompletedDialog = true },
                                                         onToggle = { showCompleted = !showCompleted }
                                                     )
+                                                }
+                                            } else if (hasClearable) {
+                                                item(key = "clear_done_action") {
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.End
+                                                    ) {
+                                                        TextButton(onClick = { showClearCompletedDialog = true }) {
+                                                            Text("CLEAR COMPLETED", fontWeight = FontWeight.Bold)
+                                                        }
+                                                    }
                                                 }
                                             }
                                             if (showDirectly || showCompleted) {
@@ -367,6 +455,8 @@ private fun LazyListScope.taskItems(
 private fun CompletedHeader(
     count: Int,
     expanded: Boolean,
+    canClear: Boolean,
+    onClear: () -> Unit,
     onToggle: () -> Unit
 ) {
     Row(
@@ -374,7 +464,7 @@ private fun CompletedHeader(
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.small)
             .clickable(onClick = onToggle)
-            .padding(vertical = 8.dp, horizontal = 4.dp),
+            .padding(vertical = 4.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
@@ -385,14 +475,21 @@ private fun CompletedHeader(
             fontWeight = FontWeight.Black,
             letterSpacing = 1.5.sp
         )
-        Icon(
-            imageVector = AppIcons.ChevronRight,
-            contentDescription = if (expanded) "Collapse" else "Expand",
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier
-                .size(20.dp)
-                .rotate(if (expanded) 90f else 0f)
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (canClear && expanded) {
+                TextButton(onClick = onClear) {
+                    Text("CLEAR", fontWeight = FontWeight.Bold)
+                }
+            }
+            Icon(
+                imageVector = AppIcons.ChevronRight,
+                contentDescription = if (expanded) "Collapse" else "Expand",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .size(20.dp)
+                    .rotate(if (expanded) 90f else 0f)
+            )
+        }
     }
 }
 
@@ -508,6 +605,13 @@ private fun TaskBottomSheet(
                             containerColor = MaterialTheme.colorScheme.tertiaryContainer,
                             contentColor = MaterialTheme.colorScheme.onTertiaryContainer
                         )
+                        if (taskWithSubtasks.task.streak > 0) {
+                            MetaBadge(
+                                text = "${taskWithSubtasks.task.streak}D STREAK",
+                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
                     }
                 }
                 Text(
@@ -555,10 +659,12 @@ private fun TaskBottomSheet(
                                 .clickable { onToggleSubTask(sub, !sub.isCompleted) },
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Checkbox(
+                            CircleCheckbox(
                                 checked = sub.isCompleted,
-                                onCheckedChange = { onToggleSubTask(sub, it) }
+                                onCheckedChange = { onToggleSubTask(sub, it) },
+                                size = 20.dp
                             )
+                            Spacer(Modifier.width(4.dp))
                             Text(
                                 text = sub.title,
                                 style = MaterialTheme.typography.bodyMedium,

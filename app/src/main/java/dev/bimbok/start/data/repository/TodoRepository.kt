@@ -28,6 +28,10 @@ class TodoRepository @Inject constructor(
 
     suspend fun getRepeatingTasks() = todoDao.getRepeatingTasks()
 
+    suspend fun getTasksWithReminders() = todoDao.getTasksWithReminders()
+
+    suspend fun deleteCompletedOneTimeTasks() = todoDao.deleteCompletedOneTimeTasks()
+
     suspend fun resetSubTasksForTask(taskId: Long) = todoDao.resetSubTasksForTask(taskId)
 
     suspend fun insertSubTasks(subTasks: List<SubTask>) = todoDao.insertSubTasks(subTasks)

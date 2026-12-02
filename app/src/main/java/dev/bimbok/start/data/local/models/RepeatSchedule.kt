@@ -2,9 +2,14 @@ package dev.bimbok.start.data.local.models
 
 import dev.bimbok.start.data.local.entities.RepeatInterval
 import dev.bimbok.start.data.local.entities.Task
+import java.time.Instant
+import java.time.ZoneId
 import java.util.Calendar
 
 object RepeatSchedule {
+
+    fun epochDay(millis: Long): Long =
+        Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).toLocalDate().toEpochDay()
 
     fun startOfDay(millis: Long): Long = Calendar.getInstance().apply {
         timeInMillis = millis
@@ -31,6 +36,48 @@ object RepeatSchedule {
             RepeatInterval.DAILY -> today > completedDay
             RepeatInterval.WEEKLY -> today >= addDays(completedDay, 7)
         }
+    }
+
+    fun isStreakBroken(task: Task, now: Long = System.currentTimeMillis()): Boolean {
+        if (task.repeatInterval == RepeatInterval.NONE || task.streak <= 0 || task.lastCompletedDay <= 0L) {
+            return false
+        }
+        val today = epochDay(now)
+        val gap = today - task.lastCompletedDay
+        return when (task.repeatInterval) {
+            RepeatInterval.NONE -> false
+            RepeatInterval.DAILY -> gap > 1L
+            RepeatInterval.WEEKLY -> gap > 7L
+        }
+    }
+
+    fun applyCompletion(task: Task, now: Long = System.currentTimeMillis()): Task {
+        val nextDue = task.dueDate?.let { due ->
+            if (task.repeatInterval != RepeatInterval.NONE) {
+                nextOccurrence(due, task.repeatInterval, endOfDay(now))
+            } else {
+                due
+            }
+        }
+
+        if (task.repeatInterval == RepeatInterval.NONE) {
+            return task.copy(isCompleted = true, dueDate = nextDue, updatedAt = now)
+        }
+
+        val today = epochDay(now)
+        val newStreak = when {
+            task.lastCompletedDay == today -> maxOf(1, task.streak)
+            task.repeatInterval == RepeatInterval.DAILY && task.lastCompletedDay == today - 1L -> task.streak + 1
+            task.repeatInterval == RepeatInterval.WEEKLY && (today - task.lastCompletedDay) in 1L..7L -> task.streak + 1
+            else -> 1
+        }
+        return task.copy(
+            isCompleted = true,
+            dueDate = nextDue,
+            streak = newStreak,
+            lastCompletedDay = today,
+            updatedAt = now
+        )
     }
 
     fun nextOccurrence(

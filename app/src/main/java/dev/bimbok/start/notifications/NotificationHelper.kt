@@ -16,30 +16,49 @@ class NotificationHelper(private val context: Context) {
         val dueDate = task.dueDate ?: return
         if (task.isCompleted || dueDate <= System.currentTimeMillis()) return
 
-        val pendingIntent = reminderPendingIntent(
-            taskId = task.id,
-            title = task.title,
-            description = task.description
+        scheduleAt(
+            dueDate = dueDate,
+            pendingIntent = reminderPendingIntent(
+                requestCode = task.id.toInt(),
+                taskId = task.id,
+                title = task.title,
+                description = task.description
+            )
         )
+    }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()) {
-            // Fall back to inexact idle-allowed alarm instead of dropping or throwing from non-Activity context
-            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, dueDate, pendingIntent)
-            return
-        }
-
-        alarmManager.setExactAndAllowWhileIdle(
-            AlarmManager.RTC_WAKEUP,
-            dueDate,
-            pendingIntent
+    fun scheduleSnoozeReminder(
+        taskId: Long,
+        title: String,
+        description: String,
+        triggerAtMillis: Long
+    ) {
+        scheduleAt(
+            dueDate = triggerAtMillis,
+            pendingIntent = reminderPendingIntent(
+                requestCode = taskId.toInt() + SNOOZE_REQUEST_OFFSET,
+                taskId = taskId,
+                title = title,
+                description = description
+            )
         )
     }
 
     fun cancelTaskReminder(taskId: Long) {
-        alarmManager.cancel(reminderPendingIntent(taskId = taskId))
+        alarmManager.cancel(reminderPendingIntent(requestCode = taskId.toInt(), taskId = taskId))
+        alarmManager.cancel(reminderPendingIntent(requestCode = taskId.toInt() + SNOOZE_REQUEST_OFFSET, taskId = taskId))
+    }
+
+    private fun scheduleAt(dueDate: Long, pendingIntent: PendingIntent) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()) {
+            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, dueDate, pendingIntent)
+            return
+        }
+        alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, dueDate, pendingIntent)
     }
 
     private fun reminderPendingIntent(
+        requestCode: Int,
         taskId: Long,
         title: String = "",
         description: String = ""
@@ -51,9 +70,13 @@ class NotificationHelper(private val context: Context) {
         }
         return PendingIntent.getBroadcast(
             context,
-            taskId.toInt(),
+            requestCode,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+    }
+
+    companion object {
+        private const val SNOOZE_REQUEST_OFFSET = 500_000
     }
 }

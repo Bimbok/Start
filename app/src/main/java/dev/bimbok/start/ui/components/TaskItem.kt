@@ -19,8 +19,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -105,16 +103,12 @@ fun TaskItem(
                     .fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Checkbox(
+                CircleCheckbox(
                     checked = task.isCompleted,
-                    onCheckedChange = onToggleCompletion,
-                    colors = CheckboxDefaults.colors(
-                        checkedColor = MaterialTheme.colorScheme.primary,
-                        uncheckedColor = MaterialTheme.colorScheme.outline
-                    )
+                    onCheckedChange = onToggleCompletion
                 )
 
-                Spacer(modifier = Modifier.width(12.dp))
+                Spacer(modifier = Modifier.width(8.dp))
 
                 Column(modifier = Modifier.weight(1f)) {
                     Row(
@@ -163,6 +157,7 @@ fun TaskItem(
 
                     val hasMeta = task.priority != Priority.MEDIUM ||
                         task.repeatInterval != RepeatInterval.NONE ||
+                        task.streak > 0 ||
                         subTasks.isNotEmpty() ||
                         task.dueDate != null
                     if (hasMeta) {
@@ -176,6 +171,14 @@ fun TaskItem(
                                     text = task.repeatInterval.label,
                                     containerColor = MaterialTheme.colorScheme.tertiaryContainer,
                                     contentColor = MaterialTheme.colorScheme.onTertiaryContainer
+                                )
+                            }
+
+                            if (task.repeatInterval != RepeatInterval.NONE && task.streak > 0) {
+                                MetaBadge(
+                                    text = "${task.streak}d streak",
+                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                                 )
                             }
 

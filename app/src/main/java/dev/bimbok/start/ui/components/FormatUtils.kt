@@ -55,4 +55,25 @@ object FormatUtils {
         }
         return count
     }
+
+    fun parseChecklistLine(line: String): Pair<Boolean, String>? = when {
+        line.startsWith("- [ ] ") -> false to line.drop(6)
+        line.startsWith("- [] ") -> false to line.drop(5)
+        line.startsWith("- [x] ", ignoreCase = true) -> true to line.drop(6)
+        else -> null
+    }
+
+    fun toggleChecklistAtLine(content: String, targetIndex: Int): String =
+        content.split('\n').mapIndexed { index, line ->
+            if (index != targetIndex) {
+                line
+            } else {
+                when {
+                    line.startsWith("- [ ] ") -> "- [x] " + line.drop(6)
+                    line.startsWith("- [] ") -> "- [x] " + line.drop(5)
+                    line.startsWith("- [x] ", ignoreCase = true) -> "- [ ] " + line.drop(6)
+                    else -> line
+                }
+            }
+        }.joinToString("\n")
 }

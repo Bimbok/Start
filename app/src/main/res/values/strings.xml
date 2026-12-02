@@ -1,3 +1,7 @@
 <resources>
     <string name="app_name">Start</string>
+    <string name="shortcut_new_task_short">New Task</string>
+    <string name="shortcut_new_task_long">Add a new task</string>
+    <string name="shortcut_new_note_short">New Note</string>
+    <string name="shortcut_new_note_long">Capture a quick note</string>
 </resources>

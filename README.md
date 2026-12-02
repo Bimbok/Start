@@ -6,7 +6,7 @@
 
 **A lightweight, offline-first Android tasks and notes app built with Jetpack Compose and Material You.**
 
-Version 2.0.0 | Min SDK 26 (Android 8.0+) | Target SDK 35 | Release APK 1.3 MB
+Version 2.1.0 | Min SDK 26 (Android 8.0+) | Target SDK 35 | Release APK 1.3 MB
 
 [Features](#features) · [Screenshots](#screenshots) · [Tech Stack](#tech-stack) · [Build and Install](#build-and-install)
 
@@ -105,7 +105,7 @@ Version 2.0.0 | Min SDK 26 (Android 8.0+) | Target SDK 35 | Release APK 1.3 MB
 | :--- | :--- |
 | **UI** | Jetpack Compose, Material 3 (`dynamicDarkColorScheme` / `dynamicLightColorScheme`) |
 | **Architecture** | MVVM, Hilt DI, Kotlin Coroutines & StateFlow |
-| **Persistence** | Room (`TodoDatabase` v3 with migrations) & `SharedPreferences` |
+| **Persistence** | Room (`TodoDatabase` v4 with migrations) & `SharedPreferences` |
 | **Reminders** | `AlarmManager` with `BroadcastReceiver` & idle-safe fallback |
 | **Serialization** | Built-in `org.json` for JSON backup and restore |
 | **Shrinking** | R8 minification (`isMinifyEnabled = true`) & resource shrinking |

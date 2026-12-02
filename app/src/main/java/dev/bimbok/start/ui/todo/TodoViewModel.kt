@@ -32,7 +32,8 @@ sealed interface TodoUiState {
         val allTasks: List<TaskWithSubtasks>,
         val activeTasks: List<TaskWithSubtasks>,
         val completedTasks: List<TaskWithSubtasks>,
-        val selectedFilter: TaskFilter
+        val selectedFilter: TaskFilter,
+        val searchQuery: String
     ) : TodoUiState
     data class Error(val message: String) : TodoUiState
 }
@@ -44,6 +45,7 @@ class TodoViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val selectedFilter = MutableStateFlow(TaskFilter.ALL)
+    private val searchQuery = MutableStateFlow("")
 
     init {
         refreshRepeatingTasks()
@@ -51,12 +53,24 @@ class TodoViewModel @Inject constructor(
 
     val uiState: StateFlow<TodoUiState> = combine(
         repository.allTasks,
-        selectedFilter
-    ) { tasks, filter ->
-        val sortedActive = tasks
+        selectedFilter,
+        searchQuery
+    ) { tasks, filter, query ->
+        val trimmed = query.trim()
+        val matchingTasks = if (trimmed.isEmpty()) {
+            tasks
+        } else {
+            tasks.filter { item ->
+                item.task.title.contains(trimmed, ignoreCase = true) ||
+                    item.task.description.contains(trimmed, ignoreCase = true) ||
+                    item.subTasks.any { it.title.contains(trimmed, ignoreCase = true) }
+            }
+        }
+
+        val sortedActive = matchingTasks
             .filter { !it.task.isCompleted }
             .sortedWith(activeTaskComparator)
-        val sortedCompleted = tasks
+        val sortedCompleted = matchingTasks
             .filter { it.task.isCompleted }
             .sortedByDescending { it.task.updatedAt }
 
@@ -80,7 +94,8 @@ class TodoViewModel @Inject constructor(
             allTasks = tasks,
             activeTasks = visibleActive,
             completedTasks = visibleCompleted,
-            selectedFilter = filter
+            selectedFilter = filter,
+            searchQuery = query
         )
     }.stateIn(
         scope = viewModelScope,
@@ -93,6 +108,7 @@ class TodoViewModel @Inject constructor(
             val now = System.currentTimeMillis()
             val todayStart = RepeatSchedule.startOfDay(now)
             repository.getRepeatingTasks().forEach { task ->
+                val brokenStreak = if (RepeatSchedule.isStreakBroken(task, now)) 0 else task.streak
                 if (RepeatSchedule.shouldResetForNewPeriod(task, now)) {
                     val nextDue = task.dueDate?.let {
                         RepeatSchedule.currentPeriodDueDate(it, task.repeatInterval, now)
@@ -100,6 +116,7 @@ class TodoViewModel @Inject constructor(
                     val resetTask = task.copy(
                         isCompleted = false,
                         dueDate = nextDue,
+                        streak = brokenStreak,
                         updatedAt = now
                     )
                     repository.updateTask(resetTask)
@@ -107,11 +124,17 @@ class TodoViewModel @Inject constructor(
                     if (nextDue != null && nextDue > now) {
                         notificationHelper.scheduleTaskReminder(resetTask)
                     }
-                } else if (!task.isCompleted && task.dueDate != null && task.dueDate < todayStart) {
-                    val nextDue = RepeatSchedule.currentPeriodDueDate(task.dueDate, task.repeatInterval, now)
-                    val updated = task.copy(dueDate = nextDue)
+                } else if (!task.isCompleted && (
+                        brokenStreak != task.streak ||
+                            (task.dueDate != null && task.dueDate < todayStart)
+                        )
+                ) {
+                    val nextDue = task.dueDate?.let {
+                        if (it < todayStart) RepeatSchedule.currentPeriodDueDate(it, task.repeatInterval, now) else it
+                    }
+                    val updated = task.copy(dueDate = nextDue, streak = brokenStreak)
                     repository.updateTask(updated)
-                    if (nextDue > now) {
+                    if (nextDue != null && nextDue > now) {
                         notificationHelper.scheduleTaskReminder(updated)
                     }
                 }
@@ -121,6 +144,10 @@ class TodoViewModel @Inject constructor(
 
     fun setFilter(filter: TaskFilter) {
         selectedFilter.value = filter
+    }
+
+    fun setSearchQuery(query: String) {
+        searchQuery.value = query
     }
 
     fun addTask(
@@ -150,40 +177,32 @@ class TodoViewModel @Inject constructor(
             if (dueDate != null) {
                 notificationHelper.scheduleTaskReminder(task.copy(id = taskId))
             }
+
         }
     }
 
     fun toggleTaskCompletion(task: Task, isCompleted: Boolean) {
         viewModelScope.launch {
             val now = System.currentTimeMillis()
-            if (task.repeatInterval != RepeatInterval.NONE) {
-                val updatedDue = task.dueDate?.let { due ->
-                    if (isCompleted) {
-                        RepeatSchedule.nextOccurrence(due, task.repeatInterval, RepeatSchedule.endOfDay(now))
-                    } else {
-                        RepeatSchedule.todayAtSameTimeIfFuture(due, now)
-                    }
-                }
-                val updated = task.copy(
-                    isCompleted = isCompleted,
-                    dueDate = updatedDue,
-                    updatedAt = now
-                )
+            if (isCompleted) {
+                val updated = RepeatSchedule.applyCompletion(task, now)
                 repository.updateTask(updated)
                 notificationHelper.cancelTaskReminder(task.id)
-                if (updatedDue != null) {
-                    // For completed daily/weekly tasks, schedule the next period's reminder (using active flag for alarm)
+                if (updated.repeatInterval != RepeatInterval.NONE && updated.dueDate != null) {
                     notificationHelper.scheduleTaskReminder(updated.copy(isCompleted = false))
                 }
             } else {
-                val updated = task.copy(isCompleted = isCompleted, updatedAt = now)
-                repository.updateTask(updated)
-                if (isCompleted) {
-                    notificationHelper.cancelTaskReminder(task.id)
+                val updatedDue = if (task.repeatInterval != RepeatInterval.NONE) {
+                    task.dueDate?.let { RepeatSchedule.todayAtSameTimeIfFuture(it, now) }
                 } else {
-                    notificationHelper.scheduleTaskReminder(updated)
+                    task.dueDate
                 }
+                val updated = task.copy(isCompleted = false, dueDate = updatedDue, updatedAt = now)
+                repository.updateTask(updated)
+                notificationHelper.cancelTaskReminder(task.id)
+                notificationHelper.scheduleTaskReminder(updated)
             }
+
         }
     }
 
@@ -191,6 +210,14 @@ class TodoViewModel @Inject constructor(
         viewModelScope.launch {
             repository.deleteTask(task)
             notificationHelper.cancelTaskReminder(task.id)
+
+        }
+    }
+
+    fun clearCompletedTasks() {
+        viewModelScope.launch {
+            repository.deleteCompletedOneTimeTasks()
+
         }
     }
 
@@ -203,6 +230,7 @@ class TodoViewModel @Inject constructor(
             if (!taskWithSubtasks.task.isCompleted || taskWithSubtasks.task.repeatInterval != RepeatInterval.NONE) {
                 notificationHelper.scheduleTaskReminder(taskWithSubtasks.task.copy(isCompleted = false))
             }
+
         }
     }
 
@@ -228,6 +256,7 @@ class TodoViewModel @Inject constructor(
             if (dueDate != null && (!updatedTask.isCompleted || repeatInterval != RepeatInterval.NONE)) {
                 notificationHelper.scheduleTaskReminder(updatedTask.copy(isCompleted = false))
             }
+
         }
     }
 

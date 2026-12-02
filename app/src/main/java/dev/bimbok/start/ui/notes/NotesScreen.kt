@@ -1,6 +1,7 @@
 package dev.bimbok.start.ui.notes
 
 import android.content.Intent
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,6 +23,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
@@ -63,11 +65,14 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import dev.bimbok.start.LaunchRequest
 import dev.bimbok.start.data.local.entities.Note
 import dev.bimbok.start.ui.components.AppIcons
+import dev.bimbok.start.ui.components.CircleCheckbox
 import dev.bimbok.start.ui.components.EmptyStateView
 import dev.bimbok.start.ui.components.FormatUtils
 import dev.bimbok.start.ui.components.PinnedBadge
@@ -86,12 +91,38 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NotesScreen(
+    launchRequest: LaunchRequest? = null,
+    onConsumedLaunch: () -> Unit = {},
     viewModel: NotesViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
     var showSheet by remember { mutableStateOf(false) }
     var editingNoteId by remember { mutableStateOf<Long?>(null) }
     var isViewMode by remember { mutableStateOf(false) }
+    var prefillTitle by remember { mutableStateOf("") }
+    var prefillContent by remember { mutableStateOf("") }
+
+    LaunchedEffect(launchRequest) {
+        when (launchRequest) {
+            is LaunchRequest.NewNote -> {
+                editingNoteId = null
+                prefillTitle = ""
+                prefillContent = ""
+                isViewMode = false
+                showSheet = true
+                onConsumedLaunch()
+            }
+            is LaunchRequest.SharedNote -> {
+                editingNoteId = null
+                prefillTitle = launchRequest.title
+                prefillContent = launchRequest.content
+                isViewMode = false
+                showSheet = true
+                onConsumedLaunch()
+            }
+            else -> Unit
+        }
+    }
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
@@ -256,6 +287,8 @@ fun NotesScreen(
 
             StartFab(contentDescription = "Add Note") {
                 editingNoteId = null
+                prefillTitle = ""
+                prefillContent = ""
                 isViewMode = false
                 showSheet = true
             }
@@ -269,14 +302,21 @@ fun NotesScreen(
 
         NoteBottomSheet(
             note = liveNote,
+            initialTitle = prefillTitle,
+            initialContent = prefillContent,
             isViewMode = isViewMode,
             onDismiss = {
                 showSheet = false
                 editingNoteId = null
+                prefillTitle = ""
+                prefillContent = ""
                 isViewMode = false
             },
             onEditMode = { isViewMode = false },
             onTogglePin = { note -> viewModel.togglePin(note) },
+            onToggleChecklistLine = { note, lineIndex ->
+                viewModel.updateNote(note.copy(content = FormatUtils.toggleChecklistAtLine(note.content, lineIndex)))
+            },
             onCopy = { note ->
                 clipboard.setText(AnnotatedString(note.shareText()))
                 showMessage("Copied to clipboard")
@@ -339,13 +379,58 @@ private fun NoteCard(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            Text(
-                text = note.content,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 8,
-                overflow = TextOverflow.Ellipsis
-            )
+            val previewLines = remember(note.content) { note.content.split('\n').take(6) }
+            val hasChecklist = remember(previewLines) {
+                previewLines.any { FormatUtils.parseChecklistLine(it) != null }
+            }
+            if (hasChecklist) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    previewLines.forEach { line ->
+                        val parsed = FormatUtils.parseChecklistLine(line)
+                        if (parsed != null) {
+                            val (checked, label) = parsed
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                CircleCheckbox(
+                                    checked = checked,
+                                    onCheckedChange = null,
+                                    size = 14.dp
+                                )
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textDecoration = if (checked) TextDecoration.LineThrough else null,
+                                    color = if (checked) {
+                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                )
+                            }
+                        } else if (line.isNotBlank()) {
+                            Text(
+                                text = line,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            } else {
+                Text(
+                    text = note.content,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 8,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -370,10 +455,13 @@ private fun NoteCard(
 @Composable
 private fun NoteBottomSheet(
     note: Note? = null,
+    initialTitle: String = "",
+    initialContent: String = "",
     isViewMode: Boolean = false,
     onDismiss: () -> Unit,
     onEditMode: () -> Unit,
     onTogglePin: (Note) -> Unit,
+    onToggleChecklistLine: (Note, Int) -> Unit,
     onCopy: (Note) -> Unit,
     onShare: (Note) -> Unit,
     onConvertToTask: (Note) -> Unit,
@@ -383,8 +471,8 @@ private fun NoteBottomSheet(
     val focusManager = LocalFocusManager.current
     val contentFocusRequester = remember { FocusRequester() }
 
-    var title by remember(note?.id) { mutableStateOf(note?.title ?: "") }
-    var content by remember(note?.id) { mutableStateOf(note?.content ?: "") }
+    var title by remember(note?.id, initialTitle) { mutableStateOf(note?.title ?: initialTitle) }
+    var content by remember(note?.id, initialContent) { mutableStateOf(note?.content ?: initialContent) }
     var isPinned by remember(note?.id, note?.isPinned) { mutableStateOf(note?.isPinned ?: false) }
 
     val words = remember(content) { FormatUtils.countWords(content) }
@@ -462,7 +550,7 @@ private fun NoteBottomSheet(
                     .fillMaxWidth()
                     .heightIn(min = 160.dp, max = 420.dp)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (title.isNotEmpty()) {
                     Text(
@@ -472,21 +560,70 @@ private fun NoteBottomSheet(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                 }
-                Text(
-                    text = content,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                val lines = remember(note.content) { note.content.split('\n') }
+                lines.forEachIndexed { index, line ->
+                    val parsed = FormatUtils.parseChecklistLine(line)
+                    if (parsed != null) {
+                        val (checked, label) = parsed
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onToggleChecklistLine(note, index) },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            CircleCheckbox(
+                                checked = checked,
+                                onCheckedChange = { onToggleChecklistLine(note, index) },
+                                size = 20.dp
+                            )
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.bodyLarge,
+                                textDecoration = if (checked) TextDecoration.LineThrough else null,
+                                color = if (checked) {
+                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                }
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = line,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             }
         } else {
-            FilterChip(
-                selected = isPinned,
-                onClick = { isPinned = !isPinned },
-                label = { Text(if (isPinned) "Pinned to top" else "Pin note") },
-                leadingIcon = {
-                    Icon(AppIcons.PushPin, contentDescription = null, modifier = Modifier.size(16.dp))
-                }
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterChip(
+                    selected = isPinned,
+                    onClick = { isPinned = !isPinned },
+                    label = { Text(if (isPinned) "Pinned" else "Pin") },
+                    leadingIcon = {
+                        Icon(AppIcons.PushPin, contentDescription = null, modifier = Modifier.size(16.dp))
+                    }
+                )
+                AssistChip(
+                    onClick = {
+                        content = when {
+                            content.isEmpty() -> "- [ ] "
+                            content.endsWith('\n') -> "$content- [ ] "
+                            else -> "$content\n- [ ] "
+                        }
+                    },
+                    label = { Text("Checkbox") },
+                    leadingIcon = {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    }
+                )
+            }
 
             StartTextField(
                 value = title,

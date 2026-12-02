@@ -45,32 +45,59 @@ class ReminderReceiver : BroadcastReceiver() {
                 val repository = entryPoint.repository()
                 val notificationHelper = entryPoint.notificationHelper()
 
-                if (intent.action == ACTION_MARK_DONE && taskId > 0L) {
-                    val notificationManager =
-                        context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                    notificationManager.cancel(taskId.toInt())
-
-                    val task = repository.getTaskEntityById(taskId)
-                    if (task != null) {
+                when (intent.action) {
+                    Intent.ACTION_BOOT_COMPLETED -> {
                         val now = System.currentTimeMillis()
-                        val nextDue = if (task.repeatInterval != RepeatInterval.NONE && task.dueDate != null) {
-                            RepeatSchedule.nextOccurrence(task.dueDate, task.repeatInterval, RepeatSchedule.endOfDay(now))
-                        } else {
-                            task.dueDate
+                        val todayStart = RepeatSchedule.startOfDay(now)
+                        repository.getTasksWithReminders().forEach { task ->
+                            val due = task.dueDate ?: return@forEach
+                            val adjustedDue = if (task.repeatInterval != RepeatInterval.NONE && due < todayStart) {
+                                RepeatSchedule.currentPeriodDueDate(due, task.repeatInterval, now)
+                            } else {
+                                due
+                            }
+                            if (adjustedDue != due) {
+                                repository.updateTask(task.copy(dueDate = adjustedDue))
+                            }
+                            if (adjustedDue > now) {
+                                notificationHelper.scheduleTaskReminder(
+                                    task.copy(dueDate = adjustedDue, isCompleted = false)
+                                )
+                            }
                         }
-                        val updated = task.copy(
-                            isCompleted = true,
-                            dueDate = nextDue,
-                            updatedAt = now
-                        )
-                        repository.updateTask(updated)
-                        if (task.repeatInterval != RepeatInterval.NONE && nextDue != null) {
-                            notificationHelper.scheduleTaskReminder(updated.copy(isCompleted = false))
-                        }
-                    } else {
-                        repository.setTaskCompleted(taskId, true)
+                        return@launch
                     }
-                    return@launch
+
+                    ACTION_MARK_DONE -> {
+                        if (taskId <= 0L) return@launch
+                        cancelNotification(context, taskId)
+                        val task = repository.getTaskEntityById(taskId)
+                        if (task != null) {
+                            val completed = RepeatSchedule.applyCompletion(task, System.currentTimeMillis())
+                            repository.updateTask(completed)
+                            if (task.repeatInterval != RepeatInterval.NONE && completed.dueDate != null) {
+                                notificationHelper.scheduleTaskReminder(completed.copy(isCompleted = false))
+                            }
+                        } else {
+                            repository.setTaskCompleted(taskId, true)
+                        }
+                        return@launch
+                    }
+
+                    ACTION_SNOOZE -> {
+                        if (taskId <= 0L) return@launch
+                        cancelNotification(context, taskId)
+                        val task = repository.getTaskEntityById(taskId)
+                        val title = task?.title ?: intent.getStringExtra("title") ?: "Task Reminder"
+                        val description = (task?.description ?: intent.getStringExtra("description")).orEmpty()
+                        notificationHelper.scheduleSnoozeReminder(
+                            taskId = taskId,
+                            title = title,
+                            description = description,
+                            triggerAtMillis = System.currentTimeMillis() + SNOOZE_MILLIS
+                        )
+                        return@launch
+                    }
                 }
 
                 val task = if (taskId > 0L) repository.getTaskEntityById(taskId) else null
@@ -84,10 +111,12 @@ class ReminderReceiver : BroadcastReceiver() {
                     showNotification(context, taskId, title, description)
                 }
 
-                // If repeating, advance dueDate to next day/week and schedule the next reminder automatically
                 if (task != null && task.repeatInterval != RepeatInterval.NONE && task.dueDate != null) {
-                    val now = System.currentTimeMillis()
-                    val nextDue = RepeatSchedule.nextOccurrence(task.dueDate, task.repeatInterval, now)
+                    val nextDue = RepeatSchedule.nextOccurrence(
+                        dueDate = task.dueDate,
+                        interval = task.repeatInterval,
+                        afterMillis = System.currentTimeMillis()
+                    )
                     val updated = task.copy(dueDate = nextDue)
                     repository.updateTask(updated)
                     notificationHelper.scheduleTaskReminder(updated)
@@ -96,6 +125,11 @@ class ReminderReceiver : BroadcastReceiver() {
                 pendingResult.finish()
             }
         }
+    }
+
+    private fun cancelNotification(context: Context, taskId: Long) {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        manager.cancel(taskId.toInt())
     }
 
     private fun showNotification(
@@ -133,7 +167,7 @@ class ReminderReceiver : BroadcastReceiver() {
             .setAutoCancel(true)
 
         if (taskId > 0L) {
-            val donePendingIntent = PendingIntent.getBroadcast(
+            val doneIntent = PendingIntent.getBroadcast(
                 context,
                 taskId.toInt() + 100_000,
                 Intent(context, ReminderReceiver::class.java).apply {
@@ -142,7 +176,19 @@ class ReminderReceiver : BroadcastReceiver() {
                 },
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            builder.addAction(0, "Mark Done", donePendingIntent)
+            val snoozeIntent = PendingIntent.getBroadcast(
+                context,
+                taskId.toInt() + 200_000,
+                Intent(context, ReminderReceiver::class.java).apply {
+                    action = ACTION_SNOOZE
+                    putExtra("taskId", taskId)
+                    putExtra("title", title)
+                    putExtra("description", description)
+                },
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(0, "Mark Done", doneIntent)
+            builder.addAction(0, "Snooze 30m", snoozeIntent)
         }
 
         val notificationId = if (taskId > 0L) taskId.toInt() else System.currentTimeMillis().toInt()
@@ -151,6 +197,8 @@ class ReminderReceiver : BroadcastReceiver() {
 
     companion object {
         private const val CHANNEL_ID = "task_reminders"
+        private const val SNOOZE_MILLIS = 30 * 60 * 1000L
         const val ACTION_MARK_DONE = "dev.bimbok.start.ACTION_MARK_DONE"
+        const val ACTION_SNOOZE = "dev.bimbok.start.ACTION_SNOOZE"
     }
 }

@@ -23,6 +23,8 @@ data class Task(
     val priority: Priority = Priority.MEDIUM,
     val dueDate: Long? = null,
     val repeatInterval: RepeatInterval = RepeatInterval.NONE,
+    val streak: Int = 0,
+    val lastCompletedDay: Long = 0L,
     val isCompleted: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()

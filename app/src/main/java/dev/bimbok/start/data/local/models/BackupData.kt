@@ -21,6 +21,8 @@ object BackupJson {
                         put("priority", task.priority.name)
                         put("dueDate", task.dueDate ?: JSONObject.NULL)
                         put("repeatInterval", task.repeatInterval.name)
+                        put("streak", task.streak)
+                        put("lastCompletedDay", task.lastCompletedDay)
                         put("isCompleted", task.isCompleted)
                         put("createdAt", task.createdAt)
                         put("updatedAt", task.updatedAt)
@@ -69,6 +71,8 @@ object BackupJson {
                 priority = priority,
                 dueDate = if (obj.isNull("dueDate")) null else obj.getLong("dueDate"),
                 repeatInterval = repeatInterval,
+                streak = obj.optInt("streak", 0),
+                lastCompletedDay = obj.optLong("lastCompletedDay", 0L),
                 isCompleted = obj.optBoolean("isCompleted", false),
                 createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
                 updatedAt = obj.optLong("updatedAt", System.currentTimeMillis())

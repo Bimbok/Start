@@ -29,6 +29,12 @@ interface TodoDao {
     @Query("SELECT * FROM tasks WHERE id = :taskId LIMIT 1")
     suspend fun getTaskEntityById(taskId: Long): Task?
 
+    @Query("SELECT * FROM tasks WHERE dueDate IS NOT NULL AND (isCompleted = 0 OR repeatInterval != 'NONE')")
+    suspend fun getTasksWithReminders(): List<Task>
+
+    @Query("DELETE FROM tasks WHERE isCompleted = 1 AND repeatInterval = 'NONE'")
+    suspend fun deleteCompletedOneTimeTasks()
+
     @Query("SELECT * FROM tasks WHERE repeatInterval != 'NONE'")
     suspend fun getRepeatingTasks(): List<Task>
 
