@@ -8,23 +8,14 @@ import android.content.Intent
 import androidx.core.app.NotificationCompat
 import dev.bimbok.start.R
 import dev.bimbok.start.data.preferences.SettingsManager
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (!SettingsManager(context).isNotificationsEnabled()) return
+
         val title = intent.getStringExtra("title") ?: "Task Reminder"
         val description = intent.getStringExtra("description") ?: "You have a task to start!"
-
-        // Check if notifications are enabled in settings before showing
-        val settingsManager = SettingsManager(context)
-        CoroutineScope(Dispatchers.IO).launch {
-            if (settingsManager.notificationsEnabled.first()) {
-                showNotification(context, title, description)
-            }
-        }
+        showNotification(context, title, description)
     }
 
     private fun showNotification(context: Context, title: String, description: String) {
@@ -40,7 +31,7 @@ class ReminderReceiver : BroadcastReceiver() {
         notificationManager.createNotificationChannel(channel)
 
         val notification = NotificationCompat.Builder(context, channelId)
-            .setSmallIcon(R.drawable.logo)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentText(description)
             .setPriority(NotificationCompat.PRIORITY_HIGH)

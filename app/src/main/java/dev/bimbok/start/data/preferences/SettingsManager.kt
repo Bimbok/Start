@@ -1,48 +1,25 @@
 package dev.bimbok.start.data.preferences
 
 import android.content.Context
-import androidx.datastore.core.DataStore
-import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.booleanPreferencesKey
-import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
-import dev.bimbok.start.data.local.models.AppTheme
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import javax.inject.Inject
 import javax.inject.Singleton
 
-private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
-
 @Singleton
-class SettingsManager @Inject constructor(private val context: Context) {
+class SettingsManager @Inject constructor(context: Context) {
 
-    private val themeKey = stringPreferencesKey("app_theme")
-    private val notificationsEnabledKey = booleanPreferencesKey("notifications_enabled")
+    private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    private val notificationsKey = "notifications_enabled"
 
-    val theme: Flow<AppTheme> = context.dataStore.data.map { preferences ->
-        val themeName = preferences[themeKey] ?: AppTheme.GRUVBOX.name
-        try {
-            AppTheme.valueOf(themeName)
-        } catch (e: Exception) {
-            AppTheme.GRUVBOX
-        }
-    }
+    private val _notificationsEnabled = MutableStateFlow(isNotificationsEnabled())
+    val notificationsEnabled: StateFlow<Boolean> = _notificationsEnabled.asStateFlow()
 
-    val notificationsEnabled: Flow<Boolean> = context.dataStore.data.map { preferences ->
-        preferences[notificationsEnabledKey] ?: true
-    }
+    fun isNotificationsEnabled(): Boolean = prefs.getBoolean(notificationsKey, true)
 
-    suspend fun setTheme(theme: AppTheme) {
-        context.dataStore.edit { preferences ->
-            preferences[themeKey] = theme.name
-        }
-    }
-
-    suspend fun setNotificationsEnabled(enabled: Boolean) {
-        context.dataStore.edit { preferences ->
-            preferences[notificationsEnabledKey] = enabled
-        }
+    fun setNotificationsEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(notificationsKey, enabled).apply()
+        _notificationsEnabled.value = enabled
     }
 }

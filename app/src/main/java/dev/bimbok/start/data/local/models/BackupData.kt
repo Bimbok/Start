@@ -1,39 +1,97 @@
 package dev.bimbok.start.data.local.models
 
-import kotlinx.serialization.Serializable
+import dev.bimbok.start.data.local.entities.Note
+import dev.bimbok.start.data.local.entities.Priority
+import dev.bimbok.start.data.local.entities.SubTask
+import dev.bimbok.start.data.local.entities.Task
+import org.json.JSONArray
+import org.json.JSONObject
 
-@Serializable
-data class BackupData(
-    val tasks: List<BackupTask>,
-    val notes: List<BackupNote>,
-    val subTasks: List<BackupSubTask>
-)
+object BackupJson {
 
-@Serializable
-data class BackupTask(
-    val id: Long,
-    val title: String,
-    val description: String,
-    val priority: String,
-    val dueDate: Long?,
-    val isCompleted: Boolean,
-    val createdAt: Long,
-    val updatedAt: Long
-)
+    fun encode(tasks: List<Task>, notes: List<Note>, subTasks: List<SubTask>): String {
+        return JSONObject().apply {
+            put("tasks", JSONArray().apply {
+                tasks.forEach { task ->
+                    put(JSONObject().apply {
+                        put("id", task.id)
+                        put("title", task.title)
+                        put("description", task.description)
+                        put("priority", task.priority.name)
+                        put("dueDate", task.dueDate ?: JSONObject.NULL)
+                        put("isCompleted", task.isCompleted)
+                        put("createdAt", task.createdAt)
+                        put("updatedAt", task.updatedAt)
+                    })
+                }
+            })
+            put("notes", JSONArray().apply {
+                notes.forEach { note ->
+                    put(JSONObject().apply {
+                        put("id", note.id)
+                        put("title", note.title)
+                        put("content", note.content)
+                        put("createdAt", note.createdAt)
+                        put("updatedAt", note.updatedAt)
+                    })
+                }
+            })
+            put("subTasks", JSONArray().apply {
+                subTasks.forEach { sub ->
+                    put(JSONObject().apply {
+                        put("id", sub.id)
+                        put("taskId", sub.taskId)
+                        put("title", sub.title)
+                        put("isCompleted", sub.isCompleted)
+                    })
+                }
+            })
+        }.toString()
+    }
 
-@Serializable
-data class BackupNote(
-    val id: Long,
-    val title: String,
-    val content: String,
-    val createdAt: Long,
-    val updatedAt: Long
-)
+    fun decode(json: String): Triple<List<Task>, List<Note>, List<SubTask>> {
+        val root = JSONObject(json)
 
-@Serializable
-data class BackupSubTask(
-    val id: Long,
-    val taskId: Long,
-    val title: String,
-    val isCompleted: Boolean
-)
+        val tasksArray = root.optJSONArray("tasks") ?: JSONArray()
+        val tasks = List(tasksArray.length()) { index ->
+            val obj = tasksArray.getJSONObject(index)
+            val priorityName = obj.optString("priority", Priority.MEDIUM.name)
+            val priority = runCatching { Priority.valueOf(priorityName) }.getOrDefault(Priority.MEDIUM)
+            Task(
+                id = obj.getLong("id"),
+                title = obj.getString("title"),
+                description = obj.optString("description", ""),
+                priority = priority,
+                dueDate = if (obj.isNull("dueDate")) null else obj.getLong("dueDate"),
+                isCompleted = obj.optBoolean("isCompleted", false),
+                createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
+                updatedAt = obj.optLong("updatedAt", System.currentTimeMillis())
+            )
+        }
+
+        val notesArray = root.optJSONArray("notes") ?: JSONArray()
+        val notes = List(notesArray.length()) { index ->
+            val obj = notesArray.getJSONObject(index)
+            Note(
+                id = obj.getLong("id"),
+                title = obj.optString("title", ""),
+                content = obj.getString("content"),
+                createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
+                updatedAt = obj.optLong("updatedAt", System.currentTimeMillis())
+            )
+        }
+
+        val subTasksArray = root.optJSONArray("subTasks") ?: JSONArray()
+        val subTasks = List(subTasksArray.length()) { index ->
+            val obj = subTasksArray.getJSONObject(index)
+            SubTask(
+                id = obj.getLong("id"),
+                taskId = obj.getLong("taskId"),
+                title = obj.getString("title"),
+                isCompleted = obj.optBoolean("isCompleted", false)
+            )
+        }
+
+        return Triple(tasks, notes, subTasks)
+    }
+}

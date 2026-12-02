@@ -1,85 +1,52 @@
 package dev.bimbok.start.ui.theme
 
 import android.app.Activity
+import android.os.Build
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.runtime.*
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
-import dev.bimbok.start.data.local.models.AppTheme
 
-private val GruvColorScheme = darkColorScheme(
-    primary = GruvAqua,
-    secondary = GruvYellow,
-    tertiary = GruvOrange,
-    background = GruvBackground,
-    surface = GruvSurface,
-    onPrimary = GruvBackground,
-    onSecondary = GruvBackground,
-    onBackground = GruvIvory,
-    onSurface = GruvIvory,
-    outline = GruvIvory.copy(alpha = 0.2f)
-)
-
-private val CatppuccinColorScheme = darkColorScheme(
-    primary = CatTeal,
-    secondary = CatYellow,
-    tertiary = CatPeach,
-    background = CatBackground,
-    surface = CatSurface,
-    onPrimary = CatBackground,
-    onSecondary = CatBackground,
-    onBackground = CatText,
-    onSurface = CatText,
-    outline = CatText.copy(alpha = 0.2f)
-)
-
-private val RosePineColorScheme = darkColorScheme(
-    primary = RosePine,
-    secondary = RoseGold,
-    tertiary = RoseLove,
-    background = RoseBackground,
-    surface = RoseSurface,
-    onPrimary = RoseBackground,
-    onSecondary = RoseBackground,
-    onBackground = RoseText,
-    onSurface = RoseText,
-    outline = RoseText.copy(alpha = 0.2f)
-)
-
-// Theme Helper to get dynamic gradients based on current theme
 @Composable
-fun getDynamicGradient(): List<Color> {
-    val colorScheme = MaterialTheme.colorScheme
-    return listOf(colorScheme.primary, colorScheme.tertiary)
+fun getDynamicGradient(): List<Color> = with(MaterialTheme.colorScheme) {
+    listOf(primary, tertiary)
 }
 
 @Composable
-fun getDynamicSecondaryGradient(): List<Color> {
-    val colorScheme = MaterialTheme.colorScheme
-    return listOf(colorScheme.primary, colorScheme.secondary)
+fun getDynamicSecondaryGradient(): List<Color> = with(MaterialTheme.colorScheme) {
+    listOf(primary, secondary)
 }
 
 @Composable
 fun StartTheme(
-    theme: AppTheme,
+    darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit
 ) {
-    val colorScheme = when (theme) {
-        AppTheme.GRUVBOX -> GruvColorScheme
-        AppTheme.CATPPUCCIN -> CatppuccinColorScheme
-        AppTheme.ROSE_PINE -> RosePineColorScheme
+    val context = LocalContext.current
+    val colorScheme = when {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        }
+        darkTheme -> darkColorScheme()
+        else -> lightColorScheme()
     }
 
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {
             val window = (view.context as Activity).window
-            window.statusBarColor = colorScheme.background.toArgb()
-            window.navigationBarColor = colorScheme.background.toArgb()
-            WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = false
+            WindowCompat.getInsetsController(window, view).apply {
+                isAppearanceLightStatusBars = !darkTheme
+                isAppearanceLightNavigationBars = !darkTheme
+            }
         }
     }
 

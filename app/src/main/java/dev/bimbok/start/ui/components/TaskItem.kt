@@ -1,15 +1,33 @@
 package dev.bimbok.start.ui.components
 
-import androidx.compose.animation.*
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
@@ -34,12 +52,13 @@ fun TaskItem(
         confirmValueChange = {
             if (it == SwipeToDismissBoxValue.EndToStart) {
                 onDeleteRequest()
-                false // Wait for dialog confirmation
-            } else false
+                false
+            } else {
+                false
+            }
         }
     )
 
-    // Reset swipe state if dialog is cancelled
     LaunchedEffect(dismissState.currentValue) {
         if (dismissState.currentValue != SwipeToDismissBoxValue.Settled) {
             dismissState.reset()
@@ -51,17 +70,19 @@ fun TaskItem(
         enableDismissFromStartToEnd = false,
         backgroundContent = {
             val color by animateColorAsState(
-                when (dismissState.targetValue) {
-                    SwipeToDismissBoxValue.EndToStart -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.8f)
-                    else -> Color.Transparent
-                }, label = "color"
+                targetValue = if (dismissState.targetValue == SwipeToDismissBoxValue.EndToStart) {
+                    MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f)
+                } else {
+                    Color.Transparent
+                },
+                label = "color"
             )
             val iconAlpha by animateFloatAsState(
-                if (dismissState.targetValue == SwipeToDismissBoxValue.EndToStart) 1f else 0f,
+                targetValue = if (dismissState.targetValue == SwipeToDismissBoxValue.EndToStart) 1f else 0f,
                 label = "iconAlpha"
             )
             Box(
-                Modifier
+                modifier = Modifier
                     .fillMaxSize()
                     .padding(vertical = 4.dp)
                     .background(color, MaterialTheme.shapes.medium)
@@ -69,26 +90,15 @@ fun TaskItem(
                 contentAlignment = Alignment.CenterEnd
             ) {
                 Icon(
-                    Icons.Default.Delete, 
-                    contentDescription = "Delete", 
+                    imageVector = Icons.Default.Delete,
+                    contentDescription = "Delete",
                     tint = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = iconAlpha)
                 )
             }
         },
         modifier = modifier
     ) {
-        Surface(
-            onClick = onClick,
-            shape = MaterialTheme.shapes.large,
-            // Solid Retro Terminal Surface
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(
-                width = 1.dp,
-                color = MaterialTheme.colorScheme.outline
-            ),
-            tonalElevation = 2.dp,
-            modifier = Modifier.fillMaxWidth()
-        ) {
+        StartCard(onClick = onClick) {
             Row(
                 modifier = Modifier
                     .padding(horizontal = 20.dp, vertical = 20.dp)
@@ -113,16 +123,18 @@ fun TaskItem(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Black,
                         textDecoration = if (task.isCompleted) TextDecoration.LineThrough else null,
-                        color = if (task.isCompleted) 
-                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f) 
-                            else MaterialTheme.colorScheme.onSurface
+                        color = if (task.isCompleted) {
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        }
                     )
                     if (task.description.isNotEmpty()) {
                         Text(
                             text = task.description,
                             style = MaterialTheme.typography.bodySmall,
                             maxLines = 2,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -131,7 +143,7 @@ fun TaskItem(
                     Icon(
                         imageVector = Icons.Default.Edit,
                         contentDescription = "Edit Task",
-                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                         modifier = Modifier.size(20.dp)
                     )
                 }
