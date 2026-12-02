@@ -1,0 +1,81 @@
+package dev.bimbok.start
+
+import dev.bimbok.start.data.local.entities.RepeatInterval
+import dev.bimbok.start.data.local.entities.Task
+import dev.bimbok.start.data.local.models.RepeatSchedule
+import dev.bimbok.start.ui.components.FormatUtils
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.Calendar
+
+class RepeatScheduleTest {
+
+    private fun millis(year: Int, month: Int, day: Int, hour: Int = 9, minute: Int = 0): Long =
+        Calendar.getInstance().apply {
+            set(year, month - 1, day, hour, minute, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+    @Test
+    fun dailyTask_resetsOnNextDay_butNotSameDay() {
+        val completedYesterday = Task(
+            id = 1,
+            title = "Solve 2-3 coding questions",
+            repeatInterval = RepeatInterval.DAILY,
+            isCompleted = true,
+            updatedAt = millis(2026, 12, 1, 22, 0)
+        )
+        val todayMorning = millis(2026, 12, 2, 8, 0)
+        assertTrue(RepeatSchedule.shouldResetForNewPeriod(completedYesterday, todayMorning))
+
+        val completedToday = completedYesterday.copy(updatedAt = millis(2026, 12, 2, 9, 30))
+        val todayNight = millis(2026, 12, 2, 23, 0)
+        assertFalse(RepeatSchedule.shouldResetForNewPeriod(completedToday, todayNight))
+    }
+
+    @Test
+    fun weeklyTask_resetsOnlyAfterSevenDays() {
+        val completed = Task(
+            id = 2,
+            title = "Weekly review",
+            repeatInterval = RepeatInterval.WEEKLY,
+            isCompleted = true,
+            updatedAt = millis(2026, 12, 1, 10, 0)
+        )
+        assertFalse(RepeatSchedule.shouldResetForNewPeriod(completed, millis(2026, 12, 5, 10, 0)))
+        assertTrue(RepeatSchedule.shouldResetForNewPeriod(completed, millis(2026, 12, 8, 8, 0)))
+    }
+
+    @Test
+    fun nextOccurrence_advancesToTomorrowAtSameTime() {
+        val todayNinePm = millis(2026, 12, 2, 21, 0)
+        val endOfToday = RepeatSchedule.endOfDay(millis(2026, 12, 2, 10, 0))
+        val next = RepeatSchedule.nextOccurrence(todayNinePm, RepeatInterval.DAILY, endOfToday)
+        assertEquals(millis(2026, 12, 3, 21, 0), next)
+    }
+
+    @Test
+    fun currentPeriodDueDate_catchesUpMissedDaysToToday() {
+        val threeDaysAgoNinePm = millis(2026, 11, 29, 21, 0)
+        val nowMorning = millis(2026, 12, 2, 9, 0)
+        val caughtUp = RepeatSchedule.currentPeriodDueDate(threeDaysAgoNinePm, RepeatInterval.DAILY, nowMorning)
+        assertEquals(millis(2026, 12, 2, 21, 0), caughtUp)
+    }
+
+    @Test
+    fun todayAtSameTimeIfFuture_restoresTodayReminderWhenUncheckedEarly() {
+        val tomorrowNinePm = millis(2026, 12, 3, 21, 0)
+        val todayMorning = millis(2026, 12, 2, 10, 0)
+        val restored = RepeatSchedule.todayAtSameTimeIfFuture(tomorrowNinePm, todayMorning)
+        assertEquals(millis(2026, 12, 2, 21, 0), restored)
+    }
+
+    @Test
+    fun countWords_handlesWhitespaceWithoutRegex() {
+        assertEquals(0, FormatUtils.countWords("   \n\t "))
+        assertEquals(1, FormatUtils.countWords("hello"))
+        assertEquals(4, FormatUtils.countWords("  solve   two\ncoding\tproblems  "))
+    }
+}

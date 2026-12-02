@@ -35,12 +35,12 @@ class SettingsViewModel @Inject constructor(
     fun backupData(context: Context, uri: Uri, onSuccess: () -> Unit, onError: (String) -> Unit) {
         viewModelScope.launch {
             try {
-                val json = BackupJson.encode(
-                    tasks = repository.getAllTasksDirect(),
-                    notes = repository.getAllNotesDirect(),
-                    subTasks = repository.getAllSubTasksDirect()
-                )
                 withContext(Dispatchers.IO) {
+                    val json = BackupJson.encode(
+                        tasks = repository.getAllTasksDirect(),
+                        notes = repository.getAllNotesDirect(),
+                        subTasks = repository.getAllSubTasksDirect()
+                    )
                     context.contentResolver.openOutputStream(uri)?.use {
                         it.write(json.toByteArray())
                     } ?: error("Failed to open output stream")
@@ -55,12 +55,15 @@ class SettingsViewModel @Inject constructor(
     fun restoreData(context: Context, uri: Uri, onSuccess: () -> Unit, onError: (String) -> Unit) {
         viewModelScope.launch {
             try {
-                val json = withContext(Dispatchers.IO) {
-                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                } ?: error("Failed to read file")
+                withContext(Dispatchers.IO) {
+                    val json = context.contentResolver.openInputStream(uri)
+                        ?.bufferedReader()
+                        ?.use { it.readText() }
+                        ?: error("Failed to read file")
 
-                val (tasks, notes, subTasks) = BackupJson.decode(json)
-                repository.restoreData(tasks, notes, subTasks)
+                    val (tasks, notes, subTasks) = BackupJson.decode(json)
+                    repository.restoreData(tasks, notes, subTasks)
+                }
                 onSuccess()
             } catch (e: Exception) {
                 onError(e.message ?: "Unknown error")

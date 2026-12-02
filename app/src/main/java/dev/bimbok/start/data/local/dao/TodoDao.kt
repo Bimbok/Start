@@ -26,6 +26,18 @@ interface TodoDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertTask(task: Task): Long
 
+    @Query("SELECT * FROM tasks WHERE id = :taskId LIMIT 1")
+    suspend fun getTaskEntityById(taskId: Long): Task?
+
+    @Query("SELECT * FROM tasks WHERE repeatInterval != 'NONE'")
+    suspend fun getRepeatingTasks(): List<Task>
+
+    @Query("UPDATE subtasks SET isCompleted = 0 WHERE taskId = :taskId")
+    suspend fun resetSubTasksForTask(taskId: Long)
+
+    @Query("UPDATE tasks SET isCompleted = :isCompleted, updatedAt = :updatedAt WHERE id = :taskId")
+    suspend fun updateTaskCompletion(taskId: Long, isCompleted: Boolean, updatedAt: Long = System.currentTimeMillis())
+
     @Update
     suspend fun updateTask(task: Task)
 
@@ -50,7 +62,7 @@ interface TodoDao {
     @Delete
     suspend fun deleteNote(note: Note)
 
-    @Query("SELECT * FROM notes ORDER BY updatedAt DESC")
+    @Query("SELECT * FROM notes ORDER BY isPinned DESC, updatedAt DESC")
     fun getAllNotes(): Flow<List<Note>>
 
     @Query("DELETE FROM tasks")

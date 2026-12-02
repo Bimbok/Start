@@ -21,6 +21,17 @@ class TodoRepository @Inject constructor(
 
     suspend fun updateTask(task: Task) = todoDao.updateTask(task)
 
+    suspend fun setTaskCompleted(taskId: Long, isCompleted: Boolean) =
+        todoDao.updateTaskCompletion(taskId, isCompleted)
+
+    suspend fun getTaskEntityById(taskId: Long) = todoDao.getTaskEntityById(taskId)
+
+    suspend fun getRepeatingTasks() = todoDao.getRepeatingTasks()
+
+    suspend fun resetSubTasksForTask(taskId: Long) = todoDao.resetSubTasksForTask(taskId)
+
+    suspend fun insertSubTasks(subTasks: List<SubTask>) = todoDao.insertSubTasks(subTasks)
+
     suspend fun deleteTask(task: Task) = todoDao.deleteTask(task)
 
     suspend fun insertSubTask(subTask: SubTask) = todoDao.insertSubTask(subTask)

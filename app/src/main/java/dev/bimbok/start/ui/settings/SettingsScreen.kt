@@ -163,10 +163,15 @@ fun SettingsScreen(
 
             item { SettingCategory("ABOUT") }
             item {
+                val versionName = remember(context) {
+                    runCatching {
+                        context.packageManager.getPackageInfo(context.packageName, 0).versionName
+                    }.getOrNull() ?: "2.0.0"
+                }
                 SettingRow(
                     icon = Icons.Default.Info,
                     title = "App Version",
-                    subtitle = "1.0.0 (Material You)",
+                    subtitle = "$versionName (Material You)",
                     onClick = {}
                 )
             }

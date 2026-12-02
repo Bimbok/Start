@@ -10,19 +10,22 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
 @Composable
-fun getDynamicGradient(): List<Color> = with(MaterialTheme.colorScheme) {
-    listOf(primary, tertiary)
+fun getDynamicGradient(): List<Color> {
+    val colorScheme = MaterialTheme.colorScheme
+    return remember(colorScheme) { listOf(colorScheme.primary, colorScheme.tertiary) }
 }
 
 @Composable
-fun getDynamicSecondaryGradient(): List<Color> = with(MaterialTheme.colorScheme) {
-    listOf(primary, secondary)
+fun getDynamicSecondaryGradient(): List<Color> {
+    val colorScheme = MaterialTheme.colorScheme
+    return remember(colorScheme) { listOf(colorScheme.primary, colorScheme.secondary) }
 }
 
 @Composable

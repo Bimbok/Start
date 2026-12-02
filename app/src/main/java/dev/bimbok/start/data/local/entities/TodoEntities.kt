@@ -1,12 +1,18 @@
 package dev.bimbok.start.data.local.entities
 
 import androidx.room.Entity
-import androidx.room.PrimaryKey
 import androidx.room.ForeignKey
 import androidx.room.Index
+import androidx.room.PrimaryKey
 
 enum class Priority {
     LOW, MEDIUM, HIGH
+}
+
+enum class RepeatInterval(val label: String) {
+    NONE("None"),
+    DAILY("Daily"),
+    WEEKLY("Weekly")
 }
 
 @Entity(tableName = "tasks")
@@ -16,6 +22,7 @@ data class Task(
     val description: String = "",
     val priority: Priority = Priority.MEDIUM,
     val dueDate: Long? = null,
+    val repeatInterval: RepeatInterval = RepeatInterval.NONE,
     val isCompleted: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()
@@ -45,6 +52,7 @@ data class Note(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val title: String,
     val content: String,
+    val isPinned: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()
 )

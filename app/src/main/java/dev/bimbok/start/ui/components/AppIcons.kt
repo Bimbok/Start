@@ -55,6 +55,30 @@ object AppIcons {
             "M10,6L8.59,7.41 13.17,12l-4.58,4.59L10,18l6,-6z"
         )
     }
+    val PushPin by lazy {
+        vectorIcon(
+            "PushPin",
+            "M16,9V4l1,0c0.55,0 1,-0.45 1,-1s-0.45,-1 -1,-1H7C6.45,2 6,2.45 6,3s0.45,1 1,1l1,0v5c0,1.66 -1.34,3 -3,3v2h5.97v7l1,1l1,-1v-7H19v-2C17.34,12 16,10.66 16,9z"
+        )
+    }
+    val ContentCopy by lazy {
+        vectorIcon(
+            "ContentCopy",
+            "M16,1H4C2.9,1 2,1.9 2,3v14h2V3h12V1zM19,5H8C6.9,5 6,5.9 6,7v14c0,1.1 0.9,2 2,2h11c1.1,0 2,-0.9 2,-2V7C21,5.9 20.1,5 19,5zM19,21H8V7h11V21z"
+        )
+    }
+    val GridView by lazy {
+        vectorIcon(
+            "GridView",
+            "M3,3v8h8V3H3zM9,9H5V5h4V9zM3,13v8h8v-8H3zM9,19H5v-4h4V19zM13,3v8h8V3H13zM19,9h-4V5h4V9zM13,13v8h8v-8H13zM19,19h-4v-4h4V19z"
+        )
+    }
+    val ViewAgenda by lazy {
+        vectorIcon(
+            "ViewAgenda",
+            "M4,18h16c0.55,0 1,-0.45 1,-1v-3c0,-0.55 -0.45,-1 -1,-1H4c-0.55,0 -1,0.45 -1,1v3C3,17.55 3.45,18 4,18zM4,11h16c0.55,0 1,-0.45 1,-1V7c0,-0.55 -0.45,-1 -1,-1H4C3.45,6 3,6.45 3,7v3C3,10.55 3.45,11 4,11z"
+        )
+    }
 }
 
 private fun vectorIcon(name: String, pathData: String): ImageVector =

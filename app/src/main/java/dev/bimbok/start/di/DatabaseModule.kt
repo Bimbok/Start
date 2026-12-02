@@ -22,7 +22,7 @@ object DatabaseModule {
             context,
             TodoDatabase::class.java,
             "todo_db"
-        ).build()
+        ).addMigrations(TodoDatabase.MIGRATION_1_2, TodoDatabase.MIGRATION_2_3).build()
     }
 
     @Provides
