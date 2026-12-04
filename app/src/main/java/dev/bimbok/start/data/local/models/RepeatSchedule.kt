@@ -60,6 +60,15 @@ object RepeatSchedule {
         RepeatInterval.CUSTOM -> mask == 0 || isDayEnabled(date.dayOfWeek, mask)
     }
 
+    fun isForToday(task: Task, today: LocalDate, endOfToday: Long): Boolean {
+        if (task.dueDate != null) {
+            if (task.dueDate <= endOfToday) return true
+            return task.isCompleted && epochDay(task.updatedAt) == today.toEpochDay()
+        }
+        return task.repeatInterval != RepeatInterval.NONE &&
+            isScheduledOnDay(today, task.repeatInterval, task.repeatDaysMask)
+    }
+
     fun shouldResetForNewPeriod(task: Task, now: Long = System.currentTimeMillis()): Boolean {
         if (!task.isCompleted || task.repeatInterval == RepeatInterval.NONE) return false
         val zone = ZoneId.systemDefault()

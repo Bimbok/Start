@@ -9,6 +9,7 @@ import dev.bimbok.start.data.local.models.CategoryTotal
 import dev.bimbok.start.data.local.models.KhataLedger
 import dev.bimbok.start.data.local.models.KhataPeriodFilter
 import dev.bimbok.start.data.local.models.KhataSummary
+import dev.bimbok.start.data.local.models.PersonAmountInput
 import dev.bimbok.start.data.local.models.PersonSummary
 import dev.bimbok.start.data.preferences.SettingsManager
 import dev.bimbok.start.data.repository.TodoRepository
@@ -34,6 +35,7 @@ sealed interface KhataUiState {
         val allEntries: List<KhataEntry>,
         val filteredEntries: List<KhataEntry>,
         val people: List<PersonSummary>,
+        val unsettledPeople: List<PersonSummary>,
         val summary: KhataSummary,
         val outCategories: List<CategoryTotal>,
         val inCategories: List<CategoryTotal>,
@@ -113,6 +115,7 @@ class KhataViewModel @Inject constructor(
             allEntries = allEntries,
             filteredEntries = filteredEntries,
             people = filteredPeople,
+            unsettledPeople = allPeople.filter { it.netPaise != 0L },
             summary = KhataLedger.summarize(
                 cashbookEntries = periodEntries,
                 peopleEntries = allEntries
@@ -229,6 +232,30 @@ class KhataViewModel @Inject constructor(
             paidByOtherName = paidByOtherName,
             includeMe = includeMe,
             friends = friends,
+            timestamp = timestamp
+        )
+        if (entries.isEmpty()) return
+        viewModelScope.launch {
+            repository.insertKhataEntries(entries)
+        }
+    }
+
+    fun createMultiPersonEntries(
+        direction: KhataDirection,
+        title: String,
+        category: String,
+        items: List<PersonAmountInput>,
+        mySharePaise: Long = 0L,
+        affectsCashbook: Boolean = true,
+        timestamp: Long = System.currentTimeMillis()
+    ) {
+        val entries = KhataLedger.buildMultiPersonEntries(
+            direction = direction,
+            title = title,
+            category = category,
+            items = items,
+            mySharePaise = mySharePaise,
+            affectsCashbook = affectsCashbook,
             timestamp = timestamp
         )
         if (entries.isEmpty()) return

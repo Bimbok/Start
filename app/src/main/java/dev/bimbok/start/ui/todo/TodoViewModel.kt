@@ -99,8 +99,8 @@ class TodoViewModel @Inject constructor(
         val (visibleActive, visibleCompleted) = when (filter) {
             TaskFilter.ALL -> sortedActive to sortedCompleted
             TaskFilter.TODAY -> {
-                sortedActive.filter { isForToday(it.task, today, endOfToday) } to
-                    sortedCompleted.filter { isForToday(it.task, today, endOfToday) }
+                sortedActive.filter { RepeatSchedule.isForToday(it.task, today, endOfToday) } to
+                    sortedCompleted.filter { RepeatSchedule.isForToday(it.task, today, endOfToday) }
             }
             TaskFilter.ACTIVE -> sortedActive to emptyList()
             TaskFilter.DONE -> emptyList<TaskWithSubtasks>() to sortedCompleted
@@ -120,12 +120,6 @@ class TodoViewModel @Inject constructor(
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = TodoUiState.Loading
     )
-
-    private fun isForToday(task: Task, today: LocalDate, endOfToday: Long): Boolean {
-        val scheduledToday = task.repeatInterval != RepeatInterval.NONE &&
-            RepeatSchedule.isScheduledOnDay(today, task.repeatInterval, task.repeatDaysMask)
-        return scheduledToday || (task.dueDate != null && task.dueDate <= endOfToday)
-    }
 
     fun refreshRepeatingTasks() {
         viewModelScope.launch {

@@ -1,7 +1,5 @@
 package dev.bimbok.start.ui.khata
 
-import android.app.DatePickerDialog
-import android.app.TimePickerDialog
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -20,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AssistChip
@@ -55,17 +54,19 @@ import androidx.compose.ui.unit.dp
 import dev.bimbok.start.data.local.entities.KhataDirection
 import dev.bimbok.start.data.local.entities.KhataEntry
 import dev.bimbok.start.data.local.models.KhataLedger
+import dev.bimbok.start.data.local.models.PersonAmountInput
 import dev.bimbok.start.data.local.models.PersonSummary
 import dev.bimbok.start.ui.components.AppIcons
+import dev.bimbok.start.ui.components.ChipSelectorRow
 import dev.bimbok.start.ui.components.FormatUtils
 import dev.bimbok.start.ui.components.MetaBadge
 import dev.bimbok.start.ui.components.StartBottomSheet
 import dev.bimbok.start.ui.components.StartPrimaryButton
 import dev.bimbok.start.ui.components.StartTextField
-import java.time.Instant
-import java.time.LocalDateTime
-import java.time.ZoneId
+import dev.bimbok.start.ui.components.StringChipStrip
 import kotlin.math.abs
+
+private val AMOUNT_DRAFT_REGEX = Regex("^\\d*(\\.\\d{0,2})?$")
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -197,7 +198,7 @@ fun KhataEntryBottomSheet(
                 ) {
                     AssistChip(
                         onClick = onOpenSplit,
-                        label = { Text("Split a bill instead") },
+                        label = { Text("Split / Multi-person") },
                         leadingIcon = {
                             Icon(AppIcons.CallSplit, contentDescription = null, modifier = Modifier.size(16.dp))
                         }
@@ -233,11 +234,7 @@ fun KhataEntryBottomSheet(
 
             StartTextField(
                 value = amountText,
-                onValueChange = { input ->
-                    if (input.isEmpty() || input.matches(Regex("^\\d*(\\.\\d{0,2})?$"))) {
-                        amountText = input
-                    }
-                },
+                onValueChange = { if (isValidAmountDraft(it)) amountText = it },
                 label = "Amount ($currency)",
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(
@@ -269,22 +266,11 @@ fun KhataEntryBottomSheet(
             )
 
             if (knownPeople.isNotEmpty()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    knownPeople.forEach { known ->
-                        FilterChip(
-                            selected = personName.equals(known, ignoreCase = true),
-                            onClick = {
-                                personName = if (personName.equals(known, ignoreCase = true)) "" else known
-                            },
-                            label = { Text(known) }
-                        )
-                    }
-                }
+                StringChipStrip(
+                    options = knownPeople,
+                    selectedValue = personName,
+                    onSelect = { personName = it }
+                )
             }
 
             StartTextField(
@@ -298,22 +284,11 @@ fun KhataEntryBottomSheet(
                 )
             )
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                knownCategories.forEach { preset ->
-                    FilterChip(
-                        selected = category.equals(preset, ignoreCase = true),
-                        onClick = {
-                            category = if (category.equals(preset, ignoreCase = true)) "" else preset
-                        },
-                        label = { Text(preset) }
-                    )
-                }
-            }
+            StringChipStrip(
+                options = knownCategories,
+                selectedValue = category,
+                onSelect = { category = it }
+            )
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -327,28 +302,9 @@ fun KhataEntryBottomSheet(
                 )
                 TextButton(
                     onClick = {
-                        val zone = ZoneId.systemDefault()
-                        val current = Instant.ofEpochMilli(timestamp).atZone(zone).toLocalDateTime()
-                        DatePickerDialog(
-                            context,
-                            { _, y, m, d ->
-                                TimePickerDialog(
-                                    context,
-                                    { _, h, min ->
-                                        timestamp = LocalDateTime.of(y, m + 1, d, h, min)
-                                            .atZone(zone)
-                                            .toInstant()
-                                            .toEpochMilli()
-                                    },
-                                    current.hour,
-                                    current.minute,
-                                    false
-                                ).show()
-                            },
-                            current.year,
-                            current.monthValue - 1,
-                            current.dayOfMonth
-                        ).show()
+                        FormatUtils.showDateTimePicker(context, timestamp) { picked ->
+                            timestamp = picked
+                        }
                     }
                 ) {
                     Text(FormatUtils.formatNoteDate(timestamp), fontWeight = FontWeight.Bold)
@@ -386,7 +342,8 @@ fun KhataEntryBottomSheet(
                 enabled = parsedPaise != null,
                 onClick = {
                     val finalPaise = parsedPaise ?: return@StartPrimaryButton
-                    onSave(direction, finalPaise, title, personName, category, timestamp, affectsCashbook)
+                    val effectiveCashbook = if (personName.isBlank()) true else affectsCashbook
+                    onSave(direction, finalPaise, title, personName, category, timestamp, effectiveCashbook)
                 }
             )
         }
@@ -536,6 +493,17 @@ fun PersonLedgerSheet(
     }
 }
 
+private enum class SplitMode(val label: String) {
+    EQUAL("Equal Split"),
+    MULTI_OUT("I Gave"),
+    MULTI_IN("They Gave Me")
+}
+
+private data class MultiPersonDraft(
+    val name: String = "",
+    val amount: String = ""
+)
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SplitExpenseSheet(
@@ -553,8 +521,18 @@ fun SplitExpenseSheet(
         includeMe: Boolean,
         friends: List<String>,
         timestamp: Long
+    ) -> Unit,
+    onCreateMulti: (
+        direction: KhataDirection,
+        title: String,
+        category: String,
+        items: List<PersonAmountInput>,
+        mySharePaise: Long,
+        affectsCashbook: Boolean,
+        timestamp: Long
     ) -> Unit
 ) {
+    var mode by remember { mutableStateOf(SplitMode.EQUAL) }
     var totalText by remember { mutableStateOf("") }
     var title by remember { mutableStateOf("") }
     var category by remember { mutableStateOf("Food") }
@@ -564,33 +542,48 @@ fun SplitExpenseSheet(
     val selectedFriends = remember { mutableStateListOf<String>() }
     var customFriendText by remember { mutableStateOf("") }
 
+    var myShareText by remember { mutableStateOf("") }
+    var inAffectsCashbook by remember { mutableStateOf(true) }
+    val multiRows = remember { mutableStateListOf(MultiPersonDraft(), MultiPersonDraft()) }
+
     StartBottomSheet(
-        title = "SPLIT EXPENSE",
+        title = "SPLIT & MULTI-PERSON",
         isViewMode = false,
         useGradientTitle = true,
         sheetState = sheetState,
         onDismiss = onDismiss,
         onEditMode = {}
     ) {
-        StartTextField(
-            value = totalText,
-            onValueChange = { input ->
-                if (input.isEmpty() || input.matches(Regex("^\\d*(\\.\\d{0,2})?$"))) {
-                    totalText = input
-                }
-            },
-            label = "Total Bill Amount ($currency)",
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Decimal,
-                imeAction = ImeAction.Next
-            )
+        ChipSelectorRow(
+            label = "MODE",
+            options = SplitMode.entries,
+            selected = mode,
+            optionLabel = { it.label },
+            onSelect = { mode = it },
+            scrollable = true
         )
+
+        if (mode == SplitMode.EQUAL) {
+            StartTextField(
+                value = totalText,
+                onValueChange = { if (isValidAmountDraft(it)) totalText = it },
+                label = "Total Bill Amount ($currency)",
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Decimal,
+                    imeAction = ImeAction.Next
+                )
+            )
+        }
 
         StartTextField(
             value = title,
             onValueChange = { title = it },
-            label = "What was this for? (e.g. Dinner, Cab)",
+            label = when (mode) {
+                SplitMode.EQUAL -> "What was this for? (e.g. Dinner, Cab)"
+                SplitMode.MULTI_OUT -> "Note (e.g. Trip spend, Market)"
+                SplitMode.MULTI_IN -> "Note (e.g. Pool money, Repayments)"
+            },
             singleLine = true,
             keyboardOptions = KeyboardOptions(
                 capitalization = KeyboardCapitalization.Sentences,
@@ -598,162 +591,339 @@ fun SplitExpenseSheet(
             )
         )
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            knownCategories.forEach { preset ->
-                FilterChip(
-                    selected = category.equals(preset, ignoreCase = true),
-                    onClick = { category = preset },
-                    label = { Text(preset) }
-                )
-            }
-        }
-
-        SegmentedOptionRow(
-            label = "PAID BY",
-            selected = paidByMe,
-            onSelect = {
-                paidByMe = it
-                if (!it) includeMe = true
-            },
-            options = listOf(
-                SegmentedOption(
-                    value = true,
-                    title = "Paid by Me",
-                    subtitle = "Others owe me"
-                ),
-                SegmentedOption(
-                    value = false,
-                    title = "Someone Else",
-                    subtitle = "I owe my share"
-                )
-            )
+        StringChipStrip(
+            options = knownCategories,
+            selectedValue = category,
+            onSelect = { category = it },
+            toggleOffOnReselect = false
         )
 
-        if (!paidByMe) {
-            StartTextField(
-                value = paidByOther,
-                onValueChange = { paidByOther = it },
-                label = "Who paid?",
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words)
-            )
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                text = "PARTICIPANTS",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontWeight = FontWeight.Bold
-            )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                FilterChip(
-                    selected = includeMe,
-                    onClick = { if (paidByMe) includeMe = !includeMe },
-                    label = { Text("Me") }
-                )
-                knownPeople.forEach { person ->
-                    val isSelected = selectedFriends.any { it.equals(person, ignoreCase = true) }
-                    FilterChip(
-                        selected = isSelected,
-                        onClick = {
-                            if (isSelected) {
-                                selectedFriends.removeAll { it.equals(person, ignoreCase = true) }
-                            } else {
-                                selectedFriends.add(person)
-                            }
-                            if (!paidByMe && paidByOther.isBlank()) {
-                                paidByOther = person
-                            }
-                        },
-                        label = { Text(person) }
+        if (mode == SplitMode.EQUAL) {
+            SegmentedOptionRow(
+                label = "PAID BY",
+                selected = paidByMe,
+                onSelect = {
+                    paidByMe = it
+                    if (!it) includeMe = true
+                },
+                options = listOf(
+                    SegmentedOption(
+                        value = true,
+                        title = "Paid by Me",
+                        subtitle = "Others owe me"
+                    ),
+                    SegmentedOption(
+                        value = false,
+                        title = "Someone Else",
+                        subtitle = "I owe my share"
                     )
-                }
-                selectedFriends
-                    .filter { friend -> knownPeople.none { it.equals(friend, ignoreCase = true) } }
-                    .forEach { added ->
+                )
+            )
+
+            if (!paidByMe) {
+                StartTextField(
+                    value = paidByOther,
+                    onValueChange = { paidByOther = it },
+                    label = "Who paid?",
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words)
+                )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "PARTICIPANTS",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.Bold
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    FilterChip(
+                        selected = includeMe,
+                        onClick = { if (paidByMe) includeMe = !includeMe },
+                        label = { Text("Me") }
+                    )
+                    knownPeople.forEach { person ->
+                        val isSelected = selectedFriends.any { it.equals(person, ignoreCase = true) }
                         FilterChip(
-                            selected = true,
-                            onClick = { selectedFriends.remove(added) },
-                            label = { Text(added) }
+                            selected = isSelected,
+                            onClick = {
+                                if (isSelected) {
+                                    selectedFriends.removeAll { it.equals(person, ignoreCase = true) }
+                                } else {
+                                    selectedFriends.add(person)
+                                }
+                                if (!paidByMe && paidByOther.isBlank()) {
+                                    paidByOther = person
+                                }
+                            },
+                            label = { Text(person) }
                         )
                     }
-            }
+                    selectedFriends
+                        .filter { friend -> knownPeople.none { it.equals(friend, ignoreCase = true) } }
+                        .forEach { added ->
+                            FilterChip(
+                                selected = true,
+                                onClick = { selectedFriends.remove(added) },
+                                label = { Text(added) }
+                            )
+                        }
+                }
 
-            StartTextField(
-                value = customFriendText,
-                onValueChange = { customFriendText = it },
-                label = "Add person name",
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
-                trailingIcon = {
-                    if (customFriendText.isNotBlank()) {
-                        IconButton(onClick = {
-                            val name = customFriendText.trim()
-                            if (selectedFriends.none { it.equals(name, ignoreCase = true) }) {
-                                selectedFriends.add(name)
+                StartTextField(
+                    value = customFriendText,
+                    onValueChange = { customFriendText = it },
+                    label = "Add person name",
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+                    trailingIcon = {
+                        if (customFriendText.isNotBlank()) {
+                            IconButton(onClick = {
+                                val name = customFriendText.trim()
+                                if (selectedFriends.none { it.equals(name, ignoreCase = true) }) {
+                                    selectedFriends.add(name)
+                                }
+                                if (!paidByMe && paidByOther.isBlank()) paidByOther = name
+                                customFriendText = ""
+                            }) {
+                                Icon(Icons.Default.Add, contentDescription = "Add person")
                             }
-                            if (!paidByMe && paidByOther.isBlank()) paidByOther = name
-                            customFriendText = ""
-                        }) {
-                            Icon(Icons.Default.Add, contentDescription = "Add person")
                         }
                     }
+                )
+            }
+
+            val allFriendsForCount = if (!paidByMe && paidByOther.isNotBlank() &&
+                selectedFriends.none { it.equals(paidByOther.trim(), ignoreCase = true) }
+            ) {
+                selectedFriends + paidByOther.trim()
+            } else {
+                selectedFriends.toList()
+            }
+
+            val totalPaise = KhataLedger.parseAmountToPaise(totalText)
+            val count = (if (includeMe) 1 else 0) + allFriendsForCount.size
+            if (totalPaise != null && count > 0) {
+                val perPerson = totalPaise / count
+                Text(
+                    text = "Split across $count ${if (count == 1) "person" else "people"} (~${KhataLedger.formatAmount(perPerson, currency)} each)",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+
+            val isValid = totalPaise != null &&
+                count >= 2 &&
+                (paidByMe || (paidByOther.isNotBlank() && includeMe))
+
+            StartPrimaryButton(
+                text = "CREATE SPLIT",
+                enabled = isValid,
+                onClick = {
+                    val finalTotal = totalPaise ?: return@StartPrimaryButton
+                    onCreateSplit(
+                        finalTotal,
+                        title,
+                        category,
+                        paidByMe,
+                        paidByOther,
+                        includeMe,
+                        allFriendsForCount,
+                        System.currentTimeMillis()
+                    )
+                }
+            )
+        } else {
+            val isOut = mode == SplitMode.MULTI_OUT
+
+            if (isOut) {
+                StartTextField(
+                    value = myShareText,
+                    onValueChange = { if (isValidAmountDraft(it)) myShareText = it },
+                    label = "My share ($currency, optional)",
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Decimal,
+                        imeAction = ImeAction.Next
+                    )
+                )
+            }
+
+            MultiPersonAmountEditor(
+                rows = multiRows,
+                knownPeople = knownPeople,
+                currency = currency
+            )
+
+            if (!isOut) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Add to Cashbook Total In",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = if (inAffectsCashbook) {
+                                "Cash received by me (you will owe them back)"
+                            } else {
+                                "They paid on my behalf (I owe them, no Cash In)"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = inAffectsCashbook,
+                        onCheckedChange = { inAffectsCashbook = it }
+                    )
+                }
+            }
+
+            val validItems = multiRows.mapNotNull { row ->
+                val cleanName = row.name.trim()
+                val paise = KhataLedger.parseAmountToPaise(row.amount)
+                if (cleanName.isNotEmpty() && paise != null) PersonAmountInput(cleanName, paise) else null
+            }
+            val mySharePaise = if (isOut) KhataLedger.parseAmountToPaise(myShareText) ?: 0L else 0L
+            val totalGroupPaise = validItems.sumOf { it.amountPaise } + mySharePaise
+
+            if (totalGroupPaise > 0L) {
+                val summaryPrefix = when {
+                    isOut -> "Total Out"
+                    inAffectsCashbook -> "Total In"
+                    else -> "Total Payable"
+                }
+                Text(
+                    text = "$summaryPrefix: ${KhataLedger.formatAmount(totalGroupPaise, currency)} (${validItems.size} ${if (validItems.size == 1) "person" else "people"})",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+
+            StartPrimaryButton(
+                text = if (isOut) "SAVE MULTI OUT" else "SAVE MULTI IN",
+                enabled = validItems.isNotEmpty() || (isOut && mySharePaise > 0L),
+                onClick = {
+                    onCreateMulti(
+                        if (isOut) KhataDirection.OUT else KhataDirection.IN,
+                        title,
+                        category,
+                        validItems,
+                        mySharePaise,
+                        if (isOut) true else inAffectsCashbook,
+                        System.currentTimeMillis()
+                    )
                 }
             )
         }
-
-        val allFriendsForCount = if (!paidByMe && paidByOther.isNotBlank() &&
-            selectedFriends.none { it.equals(paidByOther.trim(), ignoreCase = true) }
-        ) {
-            selectedFriends + paidByOther.trim()
-        } else {
-            selectedFriends.toList()
-        }
-
-        val totalPaise = KhataLedger.parseAmountToPaise(totalText)
-        val count = (if (includeMe) 1 else 0) + allFriendsForCount.size
-        if (totalPaise != null && count > 0) {
-            val perPerson = totalPaise / count
-            Text(
-                text = "Split across $count ${if (count == 1) "person" else "people"} (~${KhataLedger.formatAmount(perPerson, currency)} each)",
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
-            )
-        }
-
-        val isValid = totalPaise != null &&
-            count >= 2 &&
-            (paidByMe || (paidByOther.isNotBlank() && includeMe))
-
-        StartPrimaryButton(
-            text = "CREATE SPLIT",
-            enabled = isValid,
-            onClick = {
-                val finalTotal = totalPaise ?: return@StartPrimaryButton
-                onCreateSplit(
-                    finalTotal,
-                    title,
-                    category,
-                    paidByMe,
-                    paidByOther,
-                    includeMe,
-                    allFriendsForCount,
-                    System.currentTimeMillis()
-                )
-            }
-        )
     }
 }
+
+@Composable
+private fun MultiPersonAmountEditor(
+    rows: MutableList<MultiPersonDraft>,
+    knownPeople: List<String>,
+    currency: String
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "PEOPLE & AMOUNTS",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontWeight = FontWeight.Bold
+        )
+        if (knownPeople.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                knownPeople.forEach { person ->
+                    val alreadyAdded = rows.any { it.name.trim().equals(person, ignoreCase = true) }
+                    FilterChip(
+                        selected = alreadyAdded,
+                        onClick = {
+                            if (!alreadyAdded) {
+                                val emptyIdx = rows.indexOfFirst { it.name.isBlank() }
+                                if (emptyIdx >= 0) {
+                                    rows[emptyIdx] = rows[emptyIdx].copy(name = person)
+                                } else {
+                                    rows.add(MultiPersonDraft(name = person))
+                                }
+                            }
+                        },
+                        label = { Text(if (alreadyAdded) person else "+ $person") }
+                    )
+                }
+            }
+        }
+
+        rows.forEachIndexed { index, row ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                StartTextField(
+                    value = row.name,
+                    onValueChange = { rows[index] = row.copy(name = it) },
+                    label = "Person ${index + 1}",
+                    singleLine = true,
+                    modifier = Modifier.weight(1.25f),
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Words,
+                        imeAction = ImeAction.Next
+                    )
+                )
+                StartTextField(
+                    value = row.amount,
+                    onValueChange = { if (isValidAmountDraft(it)) rows[index] = row.copy(amount = it) },
+                    label = currency,
+                    singleLine = true,
+                    modifier = Modifier.weight(0.9f),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Decimal,
+                        imeAction = ImeAction.Next
+                    )
+                )
+                if (rows.size > 1) {
+                    IconButton(
+                        onClick = { rows.removeAt(index) },
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Remove row",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        TextButton(onClick = { rows.add(MultiPersonDraft()) }) {
+            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(4.dp))
+            Text("Add another person", fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+private fun isValidAmountDraft(input: String): Boolean =
+    input.isEmpty() || AMOUNT_DRAFT_REGEX.matches(input)
 
 private data class SegmentedOption<T>(
     val value: T,

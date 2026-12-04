@@ -2,8 +2,7 @@ package dev.bimbok.start.ui.khata
 
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -27,7 +26,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -37,12 +35,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -74,15 +70,15 @@ import dev.bimbok.start.ui.components.FormatUtils
 import dev.bimbok.start.ui.components.MetaBadge
 import dev.bimbok.start.ui.components.StartCard
 import dev.bimbok.start.ui.components.StartFab
+import dev.bimbok.start.ui.components.StartSearchField
 import dev.bimbok.start.ui.components.StartSnackbarHost
-import dev.bimbok.start.ui.components.StartTextField
 import dev.bimbok.start.ui.components.StartTopBar
+import dev.bimbok.start.ui.components.SwipeActionBox
 import dev.bimbok.start.ui.components.showUndoSnackbar
 import dev.bimbok.start.ui.khata.viewmodel.KhataUiState
 import dev.bimbok.start.ui.khata.viewmodel.KhataViewModel
 import dev.bimbok.start.ui.khata.viewmodel.KhataViewTab
 import java.time.YearMonth
-import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
 
@@ -166,7 +162,10 @@ fun KhataScreen(
                             Column(modifier = Modifier.fillMaxSize()) {
                                 KhataSummaryCard(
                                     summary = state.summary,
-                                    currency = state.currency
+                                    unsettledPeople = state.unsettledPeople,
+                                    currency = state.currency,
+                                    onPersonClick = { person -> selectedPersonKey = person.displayName },
+                                    onSeeAllPeople = { viewModel.setTab(KhataViewTab.PEOPLE) }
                                 )
 
                                 Row(
@@ -179,7 +178,7 @@ fun KhataScreen(
                                         modifier = Modifier
                                             .weight(1f)
                                             .horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         KhataViewTab.entries.forEach { tab ->
                                             FilterChip(
@@ -189,10 +188,13 @@ fun KhataScreen(
                                             )
                                         }
                                     }
-                                    IconButton(onClick = { showSplitSheet = true }) {
+                                    IconButton(
+                                        onClick = { showSplitSheet = true },
+                                        modifier = Modifier.size(38.dp)
+                                    ) {
                                         Icon(
                                             imageVector = AppIcons.CallSplit,
-                                            contentDescription = "Split expense",
+                                            contentDescription = "Split or multi-person entry",
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
@@ -200,7 +202,8 @@ fun KhataScreen(
                                         onClick = {
                                             if (showSearch) viewModel.setSearchQuery("")
                                             showSearch = !showSearch
-                                        }
+                                        },
+                                        modifier = Modifier.size(38.dp)
                                     ) {
                                         Icon(
                                             imageVector = if (showSearch) Icons.Default.Close else Icons.Default.Search,
@@ -210,21 +213,12 @@ fun KhataScreen(
                                 }
 
                                 AnimatedVisibility(visible = showSearch) {
-                                    Box(modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
-                                        StartTextField(
-                                            value = state.searchQuery,
-                                            onValueChange = viewModel::setSearchQuery,
-                                            label = "Search note, person, category",
-                                            singleLine = true,
-                                            trailingIcon = if (state.searchQuery.isNotEmpty()) {
-                                                {
-                                                    IconButton(onClick = { viewModel.setSearchQuery("") }) {
-                                                        Icon(Icons.Default.Close, contentDescription = "Clear search")
-                                                    }
-                                                }
-                                            } else null
-                                        )
-                                    }
+                                    StartSearchField(
+                                        query = state.searchQuery,
+                                        onQueryChange = viewModel::setSearchQuery,
+                                        label = "Search note, person, category",
+                                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
+                                    )
                                 }
 
                                 if (state.activeTab != KhataViewTab.PEOPLE) {
@@ -466,6 +460,18 @@ fun KhataScreen(
                         timestamp = ts
                     )
                     showSplitSheet = false
+                },
+                onCreateMulti = { dir, title, cat, items, mySharePaise, affectsCashbook, ts ->
+                    viewModel.createMultiPersonEntries(
+                        direction = dir,
+                        title = title,
+                        category = cat,
+                        items = items,
+                        mySharePaise = mySharePaise,
+                        affectsCashbook = affectsCashbook,
+                        timestamp = ts
+                    )
+                    showSplitSheet = false
                 }
             )
         }
@@ -476,7 +482,10 @@ fun KhataScreen(
 @Composable
 private fun KhataSummaryCard(
     summary: KhataSummary,
-    currency: String
+    unsettledPeople: List<PersonSummary>,
+    currency: String,
+    onPersonClick: (PersonSummary) -> Unit,
+    onSeeAllPeople: () -> Unit
 ) {
     StartCard(modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
         Column(
@@ -506,24 +515,70 @@ private fun KhataSummaryCard(
                     modifier = Modifier.weight(1f)
                 )
             }
-            if (summary.receivablePaise > 0L || summary.payablePaise > 0L) {
+            if (unsettledPeople.isNotEmpty()) {
+                if (unsettledPeople.size > 1) {
+                    val totalsLine = buildList {
+                        if (summary.receivablePaise > 0L) add("Get ${KhataLedger.formatAmount(summary.receivablePaise, currency)}")
+                        if (summary.payablePaise > 0L) add("Give ${KhataLedger.formatAmount(summary.payablePaise, currency)}")
+                    }.joinToString("  •  ")
+                    Text(
+                        text = totalsLine,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                val visible = unsettledPeople.take(4)
                 FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    if (summary.receivablePaise > 0L) {
-                        MetaBadge(
-                            text = "You'll Get ${KhataLedger.formatAmount(summary.receivablePaise, currency)}",
-                            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer
-                        )
+                    visible.forEach { person ->
+                        val isGet = person.netPaise > 0L
+                        val bg = if (isGet) {
+                            MaterialTheme.colorScheme.tertiaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.errorContainer
+                        }
+                        val fg = if (isGet) {
+                            MaterialTheme.colorScheme.onTertiaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onErrorContainer
+                        }
+                        val label = if (isGet) {
+                            "Get ${KhataLedger.formatAmount(person.netPaise, currency)} from ${person.displayName}"
+                        } else {
+                            "Give ${KhataLedger.formatAmount(abs(person.netPaise), currency)} to ${person.displayName}"
+                        }
+                        Surface(
+                            onClick = { onPersonClick(person) },
+                            shape = MaterialTheme.shapes.extraSmall,
+                            color = bg
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = fg,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
                     }
-                    if (summary.payablePaise > 0L) {
-                        MetaBadge(
-                            text = "You'll Give ${KhataLedger.formatAmount(summary.payablePaise, currency)}",
-                            containerColor = MaterialTheme.colorScheme.errorContainer,
-                            contentColor = MaterialTheme.colorScheme.onErrorContainer
-                        )
+                    if (unsettledPeople.size > 4) {
+                        Surface(
+                            onClick = onSeeAllPeople,
+                            shape = MaterialTheme.shapes.extraSmall,
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Text(
+                                text = "+${unsettledPeople.size - 4} more",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -567,7 +622,6 @@ private fun KhataFilterRow(
     onShiftMonth: (Long) -> Unit,
     onSelectDirection: (KhataDirection?) -> Unit
 ) {
-    val monthFormatter = remember { DateTimeFormatter.ofPattern("MMM yy", Locale.getDefault()) }
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(
             modifier = Modifier
@@ -583,7 +637,7 @@ private fun KhataFilterRow(
                     onClick = { onSelectPeriod(period) },
                     label = {
                         val label = if (period == KhataPeriodFilter.MONTH) {
-                            selectedMonth.format(monthFormatter)
+                            FormatUtils.formatMonthYear(selectedMonth)
                         } else period.label
                         Text(label)
                     }
@@ -621,7 +675,7 @@ private fun KhataFilterRow(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun KhataEntryRow(
     entry: KhataEntry,
@@ -629,43 +683,7 @@ private fun KhataEntryRow(
     onClick: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val dismissState = rememberSwipeToDismissBoxState(
-        confirmValueChange = { value ->
-            if (value == SwipeToDismissBoxValue.EndToStart) {
-                onDelete()
-                true
-            } else {
-                false
-            }
-        }
-    )
-
-    SwipeToDismissBox(
-        state = dismissState,
-        enableDismissFromStartToEnd = false,
-        backgroundContent = {
-            val isDelete = dismissState.targetValue == SwipeToDismissBoxValue.EndToStart
-            val color by animateColorAsState(
-                targetValue = if (isDelete) MaterialTheme.colorScheme.errorContainer else Color.Transparent,
-                label = "khataSwipeBg"
-            )
-            val alpha by animateFloatAsState(targetValue = if (isDelete) 1f else 0f, label = "khataSwipeAlpha")
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(vertical = 2.dp)
-                    .background(color, MaterialTheme.shapes.large)
-                    .padding(horizontal = 24.dp),
-                contentAlignment = Alignment.CenterEnd
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Delete,
-                    contentDescription = "Delete",
-                    tint = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = alpha)
-                )
-            }
-        }
-    ) {
+    SwipeActionBox(onDelete = onDelete) {
         val isIn = entry.direction == KhataDirection.IN
         val amountColor = if (isIn) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error
         val badgeBg = if (isIn) {

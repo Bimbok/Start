@@ -1,6 +1,5 @@
 package dev.bimbok.start.ui.todo
 
-import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
@@ -109,9 +108,11 @@ import dev.bimbok.start.ui.components.StartBottomSheet
 import dev.bimbok.start.ui.components.StartCard
 import dev.bimbok.start.ui.components.StartFab
 import dev.bimbok.start.ui.components.StartPrimaryButton
+import dev.bimbok.start.ui.components.StartSearchField
 import dev.bimbok.start.ui.components.StartSnackbarHost
 import dev.bimbok.start.ui.components.StartTextField
 import dev.bimbok.start.ui.components.StartTopBar
+import dev.bimbok.start.ui.components.StringChipStrip
 import dev.bimbok.start.ui.components.TaskItem
 import dev.bimbok.start.ui.components.showUndoSnackbar
 import dev.bimbok.start.ui.theme.getDynamicGradient
@@ -348,7 +349,9 @@ fun TodoScreen(
                                 }
 
                                 if (showStats) {
-                                    val bestStreak = state.allTasks.maxOfOrNull { it.task.streak } ?: 0
+                                    val bestStreak = remember(state.allTasks) {
+                                        state.allTasks.maxOfOrNull { it.task.streak } ?: 0
+                                    }
                                     WeeklyStatsCard(
                                         history = completionHistory,
                                         bestStreak = bestStreak
@@ -356,20 +359,11 @@ fun TodoScreen(
                                 }
 
                                 if (showSearch || state.searchQuery.isNotEmpty()) {
-                                    StartTextField(
-                                        value = state.searchQuery,
-                                        onValueChange = viewModel::setSearchQuery,
+                                    StartSearchField(
+                                        query = state.searchQuery,
+                                        onQueryChange = viewModel::setSearchQuery,
                                         label = "Search tasks...",
-                                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-                                        singleLine = true,
-                                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                                        trailingIcon = if (state.searchQuery.isNotEmpty()) {
-                                            {
-                                                IconButton(onClick = { viewModel.setSearchQuery("") }) {
-                                                    Icon(Icons.Default.Close, contentDescription = "Clear search")
-                                                }
-                                            }
-                                        } else null
+                                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
                                     )
                                 }
 
@@ -821,30 +815,12 @@ private fun TaskBottomSheet(
     }
 
     fun showDateTimePicker() {
-        val calendar = Calendar.getInstance()
-        dueDate?.let { calendar.timeInMillis = it }
-
-        DatePickerDialog(
-            context,
-            { _, year, month, dayOfMonth ->
-                calendar.set(year, month, dayOfMonth)
-                TimePickerDialog(
-                    context,
-                    { _, hourOfDay, minute ->
-                        calendar.set(Calendar.HOUR_OF_DAY, hourOfDay)
-                        calendar.set(Calendar.MINUTE, minute)
-                        calendar.set(Calendar.SECOND, 0)
-                        dueDate = calendar.timeInMillis
-                    },
-                    calendar.get(Calendar.HOUR_OF_DAY),
-                    calendar.get(Calendar.MINUTE),
-                    false
-                ).show()
-            },
-            calendar.get(Calendar.YEAR),
-            calendar.get(Calendar.MONTH),
-            calendar.get(Calendar.DAY_OF_MONTH)
-        ).show()
+        FormatUtils.showDateTimePicker(
+            context = context,
+            initialMillis = dueDate ?: System.currentTimeMillis()
+        ) { picked ->
+            dueDate = picked
+        }
     }
 
     fun submitStep() {
@@ -1084,20 +1060,11 @@ private fun TaskBottomSheet(
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words)
                 )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf("Study", "Work", "Personal", "CP").forEach { preset ->
-                        FilterChip(
-                            selected = category == preset,
-                            onClick = { category = if (category == preset) "" else preset },
-                            label = { Text(preset) }
-                        )
-                    }
-                }
+                StringChipStrip(
+                    options = listOf("Study", "Work", "Personal", "CP"),
+                    selectedValue = category,
+                    onSelect = { category = it }
+                )
             }
 
             ChipSelectorRow(

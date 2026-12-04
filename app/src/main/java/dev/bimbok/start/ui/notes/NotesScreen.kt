@@ -24,8 +24,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
@@ -80,6 +78,7 @@ import dev.bimbok.start.ui.components.StartBottomSheet
 import dev.bimbok.start.ui.components.StartCard
 import dev.bimbok.start.ui.components.StartFab
 import dev.bimbok.start.ui.components.StartPrimaryButton
+import dev.bimbok.start.ui.components.StartSearchField
 import dev.bimbok.start.ui.components.StartSnackbarHost
 import dev.bimbok.start.ui.components.StartTextField
 import dev.bimbok.start.ui.components.StartTopBar
@@ -202,22 +201,11 @@ fun NotesScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                StartTextField(
-                                    value = state.searchQuery,
-                                    onValueChange = viewModel::setSearchQuery,
+                                StartSearchField(
+                                    query = state.searchQuery,
+                                    onQueryChange = viewModel::setSearchQuery,
                                     label = "Search notes",
-                                    modifier = Modifier.weight(1f),
-                                    singleLine = true,
-                                    leadingIcon = {
-                                        Icon(Icons.Default.Search, contentDescription = null)
-                                    },
-                                    trailingIcon = if (state.searchQuery.isNotEmpty()) {
-                                        {
-                                            IconButton(onClick = { viewModel.setSearchQuery("") }) {
-                                                Icon(Icons.Default.Close, contentDescription = "Clear search")
-                                            }
-                                        }
-                                    } else null
+                                    modifier = Modifier.weight(1f)
                                 )
 
                                 IconButton(onClick = viewModel::toggleLayout) {

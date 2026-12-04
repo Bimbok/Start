@@ -4,6 +4,7 @@ import dev.bimbok.start.data.local.entities.KhataDirection
 import dev.bimbok.start.data.local.entities.KhataEntry
 import dev.bimbok.start.data.local.models.KhataLedger
 import dev.bimbok.start.data.local.models.KhataPeriodFilter
+import dev.bimbok.start.data.local.models.PersonAmountInput
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -141,5 +142,50 @@ class KhataLedgerTest {
         val csv = KhataLedger.exportCsv(entries.take(2), "₹")
         assertTrue(csv.contains("\"Lunch, coffee\""))
         assertTrue(csv.contains("\"300\""))
+    }
+
+    @Test
+    fun multiPersonEntries_handlesUnequalOutAndReverseInFlows() {
+        val t = millis(2026, 12, 3, 19)
+        val gaveOut = KhataLedger.buildMultiPersonEntries(
+            direction = KhataDirection.OUT,
+            title = "Trip",
+            category = "Travel",
+            items = listOf(
+                PersonAmountInput("Bongaon", 120_00L),
+                PersonAmountInput("Amit", 80_00L)
+            ),
+            mySharePaise = 100_00L,
+            timestamp = t
+        )
+        assertEquals(3, gaveOut.size)
+        val outSummary = KhataLedger.summarize(gaveOut)
+        assertEquals(300_00L, outSummary.totalOutPaise)
+        assertEquals(200_00L, outSummary.receivablePaise)
+
+        val receivedIn = KhataLedger.buildMultiPersonEntries(
+            direction = KhataDirection.IN,
+            title = "Pool",
+            category = "Len-Den",
+            items = listOf(
+                PersonAmountInput("Bongaon", 150_00L),
+                PersonAmountInput("Amit", 50_00L)
+            ),
+            affectsCashbook = true,
+            timestamp = t
+        )
+        assertEquals(2, receivedIn.size)
+        val inSummary = KhataLedger.summarize(receivedIn)
+        assertEquals(200_00L, inSummary.totalInPaise)
+        assertEquals(200_00L, inSummary.payablePaise)
+
+        val combinedSummary = KhataLedger.summarize(gaveOut + receivedIn)
+        assertEquals(200_00L, combinedSummary.totalInPaise)
+        assertEquals(300_00L, combinedSummary.totalOutPaise)
+        val people = KhataLedger.groupByPerson(gaveOut + receivedIn)
+        val bongaon = people.first { it.displayName == "Bongaon" }
+        val amit = people.first { it.displayName == "Amit" }
+        assertEquals(-30_00L, bongaon.netPaise) // gave 120, took 150 -> owe 30 to Bongaon
+        assertEquals(30_00L, amit.netPaise) // gave 80, took 50 -> get 30 from Amit
     }
 }

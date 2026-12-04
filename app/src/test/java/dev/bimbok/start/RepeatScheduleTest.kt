@@ -164,4 +164,33 @@ class RepeatScheduleTest {
         assertEquals(millis(2026, 12, 3, 9, 0), RepeatSchedule.postponeToTomorrow(null, today))
         assertEquals("24:31", FormatUtils.formatCountdown(24 * 60 + 31))
     }
+
+    @Test
+    fun isForToday_excludesPostponedAndFutureWeeklyTasks() {
+        val wednesday = millis(2026, 12, 2, 10, 0)
+        val today = java.time.LocalDate.of(2026, 12, 2)
+        val endOfToday = RepeatSchedule.endOfDay(wednesday)
+
+        val postponedDaily = Task(
+            id = 20,
+            title = "Postponed daily",
+            repeatInterval = RepeatInterval.DAILY,
+            dueDate = millis(2026, 12, 3, 9, 0)
+        )
+        assertFalse(RepeatSchedule.isForToday(postponedDaily, today, endOfToday))
+
+        val futureWeekly = Task(
+            id = 21,
+            title = "Weekly review",
+            repeatInterval = RepeatInterval.WEEKLY,
+            dueDate = millis(2026, 12, 6, 9, 0)
+        )
+        assertFalse(RepeatSchedule.isForToday(futureWeekly, today, endOfToday))
+
+        val completedTodayDaily = RepeatSchedule.applyCompletion(
+            postponedDaily.copy(dueDate = millis(2026, 12, 2, 21, 0)),
+            wednesday
+        )
+        assertTrue(RepeatSchedule.isForToday(completedTodayDaily, today, endOfToday))
+    }
 }

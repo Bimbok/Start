@@ -1,7 +1,5 @@
 package dev.bimbok.start.ui.components
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,28 +8,19 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -41,7 +30,7 @@ import dev.bimbok.start.data.local.entities.Priority
 import dev.bimbok.start.data.local.entities.RepeatInterval
 import dev.bimbok.start.data.local.models.RepeatSchedule
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TaskItem(
     taskWithSubtasks: TaskWithSubtasks,
@@ -54,63 +43,10 @@ fun TaskItem(
 ) {
     val task = taskWithSubtasks.task
     val subTasks = taskWithSubtasks.subTasks
-    val dismissState = rememberSwipeToDismissBoxState(
-        confirmValueChange = { value ->
-            when (value) {
-                SwipeToDismissBoxValue.EndToStart -> {
-                    onDelete()
-                    true
-                }
-                SwipeToDismissBoxValue.StartToEnd -> {
-                    onPostpone()
-                    false
-                }
-                SwipeToDismissBoxValue.Settled -> false
-            }
-        }
-    )
 
-    SwipeToDismissBox(
-        state = dismissState,
-        enableDismissFromStartToEnd = !task.isCompleted,
-        backgroundContent = {
-            val isDelete = dismissState.targetValue == SwipeToDismissBoxValue.EndToStart
-            val isPostpone = dismissState.targetValue == SwipeToDismissBoxValue.StartToEnd
-            val color by animateColorAsState(
-                targetValue = when {
-                    isDelete -> MaterialTheme.colorScheme.errorContainer
-                    isPostpone -> MaterialTheme.colorScheme.secondaryContainer
-                    else -> Color.Transparent
-                },
-                label = "swipeColor"
-            )
-            val iconAlpha by animateFloatAsState(
-                targetValue = if (isDelete || isPostpone) 1f else 0f,
-                label = "iconAlpha"
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(vertical = 2.dp)
-                    .background(color, MaterialTheme.shapes.large)
-                    .padding(horizontal = 24.dp),
-                contentAlignment = if (isPostpone) Alignment.CenterStart else Alignment.CenterEnd
-            ) {
-                if (isPostpone) {
-                    Icon(
-                        imageVector = AppIcons.Schedule,
-                        contentDescription = "Postpone to tomorrow",
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = iconAlpha)
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Default.Delete,
-                        contentDescription = "Delete",
-                        tint = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = iconAlpha)
-                    )
-                }
-            }
-        },
+    SwipeActionBox(
+        onDelete = onDelete,
+        onPostpone = if (!task.isCompleted) onPostpone else null,
         modifier = modifier
     ) {
         StartCard(onClick = onClick, onLongClick = onEdit) {

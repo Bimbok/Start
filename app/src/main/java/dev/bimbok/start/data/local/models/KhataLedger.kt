@@ -40,6 +40,11 @@ data class CategoryTotal(
     val percentage: Int
 )
 
+data class PersonAmountInput(
+    val personName: String,
+    val amountPaise: Long
+)
+
 object KhataLedger {
 
     val PRESET_CATEGORIES = listOf("Food", "Travel", "Bills", "Shopping", "Len-Den", "Salary", "Other")
@@ -301,6 +306,64 @@ object KhataLedger {
                 affectsCashbook = false
             )
         )
+    }
+
+    fun buildMultiPersonEntries(
+        direction: KhataDirection,
+        title: String,
+        category: String,
+        items: List<PersonAmountInput>,
+        mySharePaise: Long = 0L,
+        affectsCashbook: Boolean = true,
+        timestamp: Long = System.currentTimeMillis()
+    ): List<KhataEntry> {
+        val validItems = items
+            .mapNotNull { item ->
+                val cleanName = item.personName.trim()
+                if (cleanName.isNotEmpty() && item.amountPaise > 0L) {
+                    PersonAmountInput(cleanName, item.amountPaise)
+                } else {
+                    null
+                }
+            }
+        if (validItems.isEmpty() && (direction != KhataDirection.OUT || mySharePaise <= 0L)) {
+            return emptyList()
+        }
+
+        val cleanTitle = title.trim().ifEmpty {
+            when {
+                direction == KhataDirection.OUT -> "Group spend"
+                affectsCashbook -> "Received from group"
+                else -> "Paid on my behalf"
+            }
+        }
+        val cleanCat = category.trim().ifEmpty { "Len-Den" }
+        val result = mutableListOf<KhataEntry>()
+
+        if (direction == KhataDirection.OUT && mySharePaise > 0L) {
+            result += KhataEntry(
+                direction = KhataDirection.OUT,
+                amountPaise = mySharePaise,
+                title = "$cleanTitle (My share)",
+                personName = "",
+                category = cleanCat,
+                timestamp = timestamp,
+                affectsCashbook = true
+            )
+        }
+
+        validItems.forEach { item ->
+            result += KhataEntry(
+                direction = direction,
+                amountPaise = item.amountPaise,
+                title = cleanTitle,
+                personName = item.personName,
+                category = cleanCat,
+                timestamp = timestamp,
+                affectsCashbook = affectsCashbook
+            )
+        }
+        return result
     }
 
     fun formatPersonShareText(

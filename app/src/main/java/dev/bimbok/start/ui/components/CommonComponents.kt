@@ -1,6 +1,7 @@
 package dev.bimbok.start.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -36,7 +37,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
@@ -56,10 +59,13 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -342,7 +348,7 @@ fun StartSnackbarHost(hostState: SnackbarHostState) {
         hostState = hostState,
         modifier = Modifier
             .navigationBarsPadding()
-            .padding(bottom = 80.dp)
+            .padding(bottom = 148.dp)
     )
 }
 
@@ -545,5 +551,127 @@ fun StartPrimaryButton(
                 letterSpacing = 2.sp
             )
         )
+    }
+}
+
+@Composable
+fun StartSearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    label: String,
+    modifier: Modifier = Modifier
+) {
+    StartTextField(
+        value = query,
+        onValueChange = onQueryChange,
+        label = label,
+        modifier = modifier,
+        singleLine = true,
+        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+        trailingIcon = if (query.isNotEmpty()) {
+            {
+                IconButton(onClick = { onQueryChange("") }) {
+                    Icon(Icons.Default.Close, contentDescription = "Clear search")
+                }
+            }
+        } else null
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SwipeActionBox(
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
+    onPostpone: (() -> Unit)? = null,
+    content: @Composable () -> Unit
+) {
+    val dismissState = rememberSwipeToDismissBoxState(
+        confirmValueChange = { value ->
+            when (value) {
+                SwipeToDismissBoxValue.EndToStart -> {
+                    onDelete()
+                    true
+                }
+                SwipeToDismissBoxValue.StartToEnd -> {
+                    onPostpone?.invoke()
+                    false
+                }
+                SwipeToDismissBoxValue.Settled -> false
+            }
+        }
+    )
+
+    SwipeToDismissBox(
+        state = dismissState,
+        enableDismissFromStartToEnd = onPostpone != null,
+        backgroundContent = {
+            val isDelete = dismissState.targetValue == SwipeToDismissBoxValue.EndToStart
+            val isPostpone = dismissState.targetValue == SwipeToDismissBoxValue.StartToEnd
+            val color by animateColorAsState(
+                targetValue = when {
+                    isDelete -> MaterialTheme.colorScheme.errorContainer
+                    isPostpone -> MaterialTheme.colorScheme.secondaryContainer
+                    else -> Color.Transparent
+                },
+                label = "swipeBg"
+            )
+            val iconAlpha by animateFloatAsState(
+                targetValue = if (isDelete || isPostpone) 1f else 0f,
+                label = "swipeIconAlpha"
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(vertical = 2.dp)
+                    .background(color, MaterialTheme.shapes.large)
+                    .padding(horizontal = 24.dp),
+                contentAlignment = if (isPostpone) Alignment.CenterStart else Alignment.CenterEnd
+            ) {
+                if (isPostpone) {
+                    Icon(
+                        imageVector = AppIcons.Schedule,
+                        contentDescription = "Postpone to tomorrow",
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = iconAlpha)
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Default.Delete,
+                        contentDescription = "Delete",
+                        tint = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = iconAlpha)
+                    )
+                }
+            }
+        },
+        modifier = modifier
+    ) {
+        content()
+    }
+}
+
+@Composable
+fun StringChipStrip(
+    options: List<String>,
+    selectedValue: String,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    toggleOffOnReselect: Boolean = true
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        options.forEach { option ->
+            val isSelected = selectedValue.equals(option, ignoreCase = true)
+            FilterChip(
+                selected = isSelected,
+                onClick = {
+                    onSelect(if (isSelected && toggleOffOnReselect) "" else option)
+                },
+                label = { Text(option) }
+            )
+        }
     }
 }

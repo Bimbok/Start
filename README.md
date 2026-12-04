@@ -6,7 +6,7 @@
 
 **A lightweight, offline-first Android tasks, notes, and Hisaber Khata ledger app built with Jetpack Compose and Material You.**
 
-Version 2.2.0 | Min SDK 26 (Android 8.0+) | Target SDK 35 | Release APK 1.4 MB
+Version 2.2.1 | Min SDK 26 (Android 8.0+) | Target SDK 35 | Release APK 1.4 MB
 
 [Features](#features) · [Screenshots](#screenshots) · [Tech Stack](#tech-stack) · [Build and Install](#build-and-install)
 
