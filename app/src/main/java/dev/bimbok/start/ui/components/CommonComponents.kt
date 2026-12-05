@@ -109,7 +109,7 @@ fun StartTopBar(
         scrollBehavior = scrollBehavior,
         colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
             containerColor = Color.Transparent,
-            scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer
+            scrolledContainerColor = Color.Transparent
         ),
         windowInsets = WindowInsets.statusBars
     )
